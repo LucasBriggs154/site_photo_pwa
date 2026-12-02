@@ -7,7 +7,10 @@ photos on the current device. It is separate from the Flutter project.
 
 - Opens the browser camera after an explicit user action and requests the
   rear-facing camera when available.
-- Captures photos and stores them in this site's IndexedDB database.
+- Organizes locations as Sites, Buildings within Sites, and Spaces within
+  Buildings.
+- Captures photos only after a Space is selected and stores them under that
+  Space in this site's IndexedDB database.
 - Browses, views, and deletes saved photos.
 - Caches the app shell in a service worker so it opens offline after the first
   successful online visit.
@@ -40,8 +43,10 @@ while online before relying on offline mode.
 
 ## Storage and privacy
 
-Photos remain in IndexedDB for this browser origin on this device. They are not
-uploaded or automatically added to the device's camera roll. Browser data
+Photos remain in IndexedDB for this browser origin on this device. Photos from
+the first version are migrated into an `Unsorted → Unsorted → Unsorted` location;
+that temporary location is removed after its last photo is deleted. Photos are
+not uploaded or automatically added to the device's camera roll. Browser data
 clearing, private browsing, storage pressure, or changing the site origin can
 remove or hide them. This MVP does not include backup, sync, authentication,
 or export.

@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "field-frame-shell-v2";
+const CACHE_NAME = "field-frame-shell-v7";
 const APP_SHELL = [
   "./",
   "./index.html",

@@ -13,8 +13,44 @@
   <body>
     <div class="app-shell">
       <main>
+        <section class="location-section" aria-labelledby="location-title">
+          <div class="section-heading">
+            <h1 id="location-title">Photo location</h1>
+          </div>
+          <div class="location-grid">
+            <div class="location-field">
+              <label for="site-select">Site</label>
+              <div class="location-control">
+                <select id="site-select">
+                  <option value="">Choose a Site</option>
+                </select>
+                <button class="button button-secondary add-location-button" id="add-site-button" type="button" aria-label="Add Site">Add</button>
+              </div>
+            </div>
+            <div class="location-field">
+              <label for="building-select">Building</label>
+              <div class="location-control">
+                <select id="building-select" disabled>
+                  <option value="">Choose a Building</option>
+                </select>
+                <button class="button button-secondary add-location-button" id="add-building-button" type="button" aria-label="Add Building" disabled>Add</button>
+              </div>
+            </div>
+            <div class="location-field">
+              <label for="space-select">Space</label>
+              <div class="location-control">
+                <select id="space-select" disabled>
+                  <option value="">Choose a Space</option>
+                </select>
+                <button class="button button-secondary add-location-button" id="add-space-button" type="button" aria-label="Add Space" disabled>Add</button>
+              </div>
+            </div>
+          </div>
+          <p class="location-status" id="location-status" aria-live="polite">Choose a Site, Building, and Space before opening the camera.</p>
+        </section>
+
         <section class="camera-section" aria-label="Camera">
-          <button class="button button-primary" id="open-camera-button" type="button">
+          <button class="button button-primary" id="open-camera-button" type="button" disabled>
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 8.5h4l1.5-2h5l1.5 2h4v10H4v-10Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3" stroke="currentColor" stroke-width="1.7"/></svg>
             Open Camera
           </button>
@@ -32,7 +68,7 @@
 
         <section class="library-section" aria-labelledby="library-title">
           <div class="section-heading">
-            <h1 id="library-title">Photo log <span class="photo-count" id="photo-count">0</span></h1>
+            <h2 id="library-title">Photo log <span class="photo-count" id="photo-count">0</span></h2>
           </div>
           <div class="gallery" id="gallery" aria-live="polite"></div>
           <p class="storage-error" id="storage-error" role="alert" hidden></p>
@@ -43,6 +79,19 @@
       </main>
     </div>
 
+    <dialog class="folder-dialog" id="folder-dialog" aria-labelledby="folder-dialog-title">
+      <form id="folder-form">
+        <h2 id="folder-dialog-title"></h2>
+        <label class="folder-name-label" for="folder-name-input" id="folder-name-label"></label>
+        <input id="folder-name-input" type="text" maxlength="80" autocomplete="off" required>
+        <p class="folder-error" id="folder-error" role="alert" hidden></p>
+        <div class="folder-dialog-actions">
+          <button class="button button-secondary" id="cancel-folder-button" type="button">Cancel</button>
+          <button class="button button-primary" id="save-folder-button" type="submit">Create</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog class="photo-dialog" id="photo-dialog" aria-label="Photo viewer">
       <div class="photo-dialog-bar">
         <p id="photo-dialog-date"></p>
@@ -50,7 +99,7 @@
       </div>
       <img id="photo-dialog-image" alt="Saved field photo">
       <div class="photo-dialog-actions">
-        <span>Saved on this device</span>
+        <span id="photo-dialog-location"></span>
         <button class="button button-danger" id="delete-photo-button" type="button">Delete photo</button>
       </div>
     </dialog>
