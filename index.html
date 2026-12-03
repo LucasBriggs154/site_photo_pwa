@@ -25,6 +25,7 @@
                   <option value="">Choose a Site</option>
                 </select>
                 <button class="button button-secondary add-location-button" id="add-site-button" type="button" aria-label="Add Site">Add</button>
+                <button class="button button-secondary manage-location-button" id="manage-site-button" type="button" aria-label="Manage selected Site" disabled>Manage</button>
               </div>
             </div>
             <div class="location-field">
@@ -34,6 +35,7 @@
                   <option value="">Choose a Building</option>
                 </select>
                 <button class="button button-secondary add-location-button" id="add-building-button" type="button" aria-label="Add Building" disabled>Add</button>
+                <button class="button button-secondary manage-location-button" id="manage-building-button" type="button" aria-label="Manage selected Building" disabled>Manage</button>
               </div>
             </div>
             <div class="location-field">
@@ -43,6 +45,7 @@
                   <option value="">Choose a Space</option>
                 </select>
                 <button class="button button-secondary add-location-button" id="add-space-button" type="button" aria-label="Add Space" disabled>Add</button>
+                <button class="button button-secondary manage-location-button" id="manage-space-button" type="button" aria-label="Manage selected Space" disabled>Manage</button>
               </div>
             </div>
           </div>
@@ -90,6 +93,30 @@
           <button class="button button-primary" id="save-folder-button" type="submit">Create</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog class="manage-dialog" id="manage-dialog" aria-labelledby="manage-dialog-title">
+      <div id="manage-content">
+        <form id="rename-form">
+          <h2 id="manage-dialog-title"></h2>
+          <label class="folder-name-label" for="rename-name-input">Name</label>
+          <input id="rename-name-input" type="text" maxlength="80" autocomplete="off" required>
+          <p class="folder-error" id="manage-error" role="alert" hidden></p>
+          <div class="manage-dialog-actions">
+            <button class="button button-secondary" id="close-manage-button" type="button">Close</button>
+            <button class="button button-danger" id="begin-delete-button" type="button"></button>
+            <button class="button button-primary" id="rename-button" type="submit">Rename</button>
+          </div>
+        </form>
+      </div>
+      <div class="delete-confirmation" id="delete-confirmation" hidden>
+        <h2 id="delete-confirmation-title"></h2>
+        <p id="delete-warning"></p>
+        <div class="manage-dialog-actions">
+          <button class="button button-secondary" id="cancel-delete-button" type="button">Cancel</button>
+          <button class="button button-danger" id="confirm-delete-button" type="button"></button>
+        </div>
+      </div>
     </dialog>
 
     <dialog class="photo-dialog" id="photo-dialog" aria-label="Photo viewer">

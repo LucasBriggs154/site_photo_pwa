@@ -48,10 +48,11 @@ main { padding-top: 28px; }
 .location-field { min-width: 0; display: grid; gap: 7px; }
 .location-field > label, .folder-name-label { color: #536056; font-size: 12px; font-weight: 600; }
 .location-control { display: flex; gap: 7px; min-width: 0; }
-.location-control select, #folder-name-input { min-width: 0; min-height: 44px; border: 1px solid #dfe1d8; border-radius: 9px; padding: 0 11px; color: var(--ink); background: #fff; font: inherit; }
+.location-control select, #folder-name-input, #rename-name-input { min-width: 0; min-height: 44px; border: 1px solid #dfe1d8; border-radius: 9px; padding: 0 11px; color: var(--ink); background: #fff; font: inherit; }
 .location-control select { flex: 1; width: 100%; }
 .location-control select:disabled { color: #8d958c; background: #edede7; }
 .add-location-button { min-height: 44px; padding: 0 13px; }
+.manage-location-button { min-height: 44px; padding: 0 11px; }
 .location-status { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .camera-section { display: grid; justify-items: start; gap: 14px; }
 .camera-stage { position: relative; width: 100%; height: min(65vh, 560px); min-height: 260px; overflow: hidden; border-radius: 16px; background: #171d19; }
@@ -89,6 +90,14 @@ main { padding-top: 28px; }
 .folder-dialog form { padding: 22px; display: grid; gap: 12px; }
 .folder-dialog h2 { margin: 0 0 2px; font-family: var(--serif); font-size: 23px; font-weight: 500; }
 #folder-name-input { width: 100%; }
+.manage-dialog { width: min(92vw, 460px); padding: 0; border: 0; border-radius: 15px; color: var(--ink); background: #fff; box-shadow: 0 25px 90px rgb(0 0 0 / 28%); }
+.manage-dialog::backdrop { background: rgb(19 26 21 / 60%); backdrop-filter: blur(3px); }
+.manage-dialog form, .delete-confirmation { padding: 22px; display: grid; gap: 12px; }
+.manage-dialog h2 { margin: 0 0 2px; font-family: var(--serif); font-size: 23px; font-weight: 500; }
+#rename-name-input { width: 100%; }
+.delete-confirmation p { margin: 0; color: #5f6b61; font-size: 14px; line-height: 1.6; }
+.manage-dialog-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; margin-top: 5px; }
+.manage-dialog-actions .button { min-height: 40px; padding: 0 12px; }
 .folder-error { margin: -3px 0 0; color: #9d5147; font-size: 12px; }
 .folder-dialog-actions { display: flex; justify-content: end; gap: 9px; margin-top: 5px; }
 .folder-dialog-actions .button { min-height: 40px; }

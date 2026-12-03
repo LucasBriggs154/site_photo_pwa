@@ -9,6 +9,9 @@ photos on the current device. It is separate from the Flutter project.
   rear-facing camera when available.
 - Organizes locations as Sites, Buildings within Sites, and Spaces within
   Buildings.
+- Renames locations without changing their hierarchy or photo associations,
+  and confirms before deleting a location together with all descendants and
+  their photos.
 - Captures photos only after a Space is selected and stores them under that
   Space in this site's IndexedDB database.
 - Browses, views, and deletes saved photos.

@@ -24,6 +24,18 @@ const folderForm = document.querySelector("#folder-form");
 const folderNameInput = document.querySelector("#folder-name-input");
 const folderError = document.querySelector("#folder-error");
 const saveFolderButton = document.querySelector("#save-folder-button");
+const manageDialog = document.querySelector("#manage-dialog");
+const manageContent = document.querySelector("#manage-content");
+const manageTitle = document.querySelector("#manage-dialog-title");
+const renameForm = document.querySelector("#rename-form");
+const renameNameInput = document.querySelector("#rename-name-input");
+const renameButton = document.querySelector("#rename-button");
+const beginDeleteButton = document.querySelector("#begin-delete-button");
+const manageError = document.querySelector("#manage-error");
+const deleteConfirmation = document.querySelector("#delete-confirmation");
+const deleteConfirmationTitle = document.querySelector("#delete-confirmation-title");
+const deleteWarning = document.querySelector("#delete-warning");
+const confirmDeleteButton = document.querySelector("#confirm-delete-button");
 const photoDialog = document.querySelector("#photo-dialog");
 const photoDialogImage = document.querySelector("#photo-dialog-image");
 const photoDialogDate = document.querySelector("#photo-dialog-date");
@@ -36,6 +48,8 @@ let cameraStarting = false;
 let activePhotoId;
 let activePhotoSpaceId;
 let pendingFolderType;
+let pendingManageType;
+let pendingManageFolderId;
 let selectedSiteId = "";
 let selectedBuildingId = "";
 let selectedSpaceId = "";
@@ -220,6 +234,85 @@ async function addFolder(type, name, parentId) {
   return folder;
 }
 
+async function renameFolder(folderId, type, name) {
+  const folder = folders.find((item) => item.id === folderId && item.type === type);
+  if (!folder) throw new Error(`The selected ${type} no longer exists.`);
+
+  const normalizedName = name.trim();
+  if (!normalizedName) throw new Error("Enter a name.");
+  if (normalizedName.length > 80) throw new Error("Names must be 80 characters or fewer.");
+  const duplicate = folders.some((item) =>
+    item.id !== folderId &&
+    item.type === type &&
+    item.parentId === folder.parentId &&
+    item.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
+  );
+  if (duplicate) throw new Error(`A ${type} with that name already exists here.`);
+
+  const renamedFolder = { ...folder, name: normalizedName };
+  await transact([FOLDER_STORE], "readwrite", (stores) =>
+    stores[FOLDER_STORE].put(renamedFolder),
+  );
+  folders = folders.map((item) => item.id === folderId ? renamedFolder : item);
+}
+
+function folderTree(folder) {
+  if (folder.type === "space") return [folder];
+  if (folder.type === "building") {
+    return [
+      folder,
+      ...folders.filter((item) => item.type === "space" && item.parentId === folder.id),
+    ];
+  }
+  const buildings = folders.filter((item) =>
+    item.type === "building" && item.parentId === folder.id,
+  );
+  const buildingIds = new Set(buildings.map((item) => item.id));
+  const spaces = folders.filter((item) =>
+    item.type === "space" && buildingIds.has(item.parentId),
+  );
+  return [folder, ...buildings, ...spaces];
+}
+
+async function deleteFolderTree(folderId, type) {
+  const folder = folders.find((item) => item.id === folderId && item.type === type);
+  if (!folder) throw new Error(`The selected ${type} no longer exists.`);
+  const descendants = folderTree(folder);
+  const spaceIds = descendants
+    .filter((item) => item.type === "space")
+    .map((item) => item.id);
+  const database = await openDatabase();
+
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction([FOLDER_STORE, PHOTO_STORE], "readwrite");
+    const folderStore = transaction.objectStore(FOLDER_STORE);
+    const photoStore = transaction.objectStore(PHOTO_STORE);
+
+    for (const descendant of descendants) {
+      folderStore.delete(descendant.id);
+    }
+    for (const spaceId of spaceIds) {
+      const request = photoStore.index("bySpace")
+        .openCursor(IDBKeyRange.only(spaceId));
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (cursor) {
+          cursor.delete();
+          cursor.continue();
+        }
+      };
+    }
+
+    transaction.oncomplete = resolve;
+    transaction.onabort = () => reject(
+      transaction.error ?? new Error("Deleting this location was aborted."),
+    );
+    transaction.onerror = () => reject(
+      transaction.error ?? new Error("Could not delete this location."),
+    );
+  });
+}
+
 function formatDate(value) {
   return new Intl.DateTimeFormat(undefined, {
     year: "numeric",
@@ -285,6 +378,9 @@ function renderLocations() {
     cameraOpen || !selectedSiteId || selectedSite?.legacy === true;
   document.querySelector("#add-space-button").disabled =
     cameraOpen || !selectedBuildingId || selectedBuilding?.legacy === true;
+  document.querySelector("#manage-site-button").disabled = cameraOpen || !selectedSiteId;
+  document.querySelector("#manage-building-button").disabled = cameraOpen || !selectedBuildingId;
+  document.querySelector("#manage-space-button").disabled = cameraOpen || !selectedSpaceId;
   openCameraButton.disabled = cameraOpen || !selectedSpaceId;
 
   const path = folderPath(selectedSpaceId);
@@ -543,6 +639,98 @@ async function createFolderFromDialog(event) {
   }
 }
 
+function openManageDialog(type) {
+  const selectedIds = {
+    site: selectedSiteId,
+    building: selectedBuildingId,
+    space: selectedSpaceId,
+  };
+  const folderId = selectedIds[type];
+  const folder = folders.find((item) => item.id === folderId && item.type === type);
+  if (!folder) return;
+
+  pendingManageType = type;
+  pendingManageFolderId = folder.id;
+  const label = folderTypes[type].label;
+  manageTitle.textContent = `Manage ${label}`;
+  renameNameInput.value = folder.name;
+  manageError.hidden = true;
+  beginDeleteButton.textContent = `Delete ${label}`;
+  deleteConfirmationTitle.textContent = `Delete ${label}?`;
+  deleteWarning.textContent = {
+    site: "Deleting this Site will delete all Buildings within it, all Spaces within those, and all associated photos. Are you sure?",
+    building: "Deleting this building will delete all Spaces within it and all photos within those Spaces. Are you sure?",
+    space: "Deleting this Space will delete all photos saved within it. Are you sure?",
+  }[type];
+  confirmDeleteButton.textContent = `Delete ${label}`;
+  manageContent.hidden = false;
+  deleteConfirmation.hidden = true;
+  manageDialog.showModal();
+  renameNameInput.focus();
+  renameNameInput.select();
+}
+
+async function renameFolderFromDialog(event) {
+  event.preventDefault();
+  if (!pendingManageType || !pendingManageFolderId) return;
+  renameButton.disabled = true;
+  manageError.hidden = true;
+  try {
+    await renameFolder(
+      pendingManageFolderId,
+      pendingManageType,
+      renameNameInput.value,
+    );
+    saveSelection();
+    manageDialog.close();
+    await refreshView();
+    showToast(`${folderTypes[pendingManageType].label} renamed.`);
+  } catch (error) {
+    manageError.textContent = error.message || "Could not rename this location.";
+    manageError.hidden = false;
+    renameNameInput.focus();
+  } finally {
+    renameButton.disabled = false;
+  }
+}
+
+async function confirmFolderDeletion() {
+  if (!pendingManageType || !pendingManageFolderId) return;
+  const type = pendingManageType;
+  confirmDeleteButton.disabled = true;
+  try {
+    await deleteFolderTree(pendingManageFolderId, type);
+    folders = await listFolders();
+
+    const site = folders.find((item) =>
+      item.id === selectedSiteId && item.type === "site",
+    );
+    const building = folders.find((item) =>
+      item.id === selectedBuildingId &&
+      item.type === "building" &&
+      item.parentId === site?.id,
+    );
+    const space = folders.find((item) =>
+      item.id === selectedSpaceId &&
+      item.type === "space" &&
+      item.parentId === building?.id,
+    );
+    selectedSiteId = site?.id || "";
+    selectedBuildingId = building?.id || "";
+    selectedSpaceId = space?.id || "";
+    saveSelection();
+    manageDialog.close();
+    const refreshed = await refreshView();
+    showToast(refreshed
+      ? `${folderTypes[type].label} and its contents deleted.`
+      : `${folderTypes[type].label} deleted, but the gallery could not refresh.`);
+  } catch (error) {
+    showToast(`Could not delete this location: ${error.message || "storage is unavailable."}`);
+  } finally {
+    confirmDeleteButton.disabled = false;
+  }
+}
+
 siteSelect.addEventListener("change", () => {
   selectedSiteId = siteSelect.value;
   selectedBuildingId = "";
@@ -564,8 +752,22 @@ spaceSelect.addEventListener("change", () => {
 document.querySelector("#add-site-button").addEventListener("click", () => openFolderDialog("site"));
 document.querySelector("#add-building-button").addEventListener("click", () => openFolderDialog("building"));
 document.querySelector("#add-space-button").addEventListener("click", () => openFolderDialog("space"));
+document.querySelector("#manage-site-button").addEventListener("click", () => openManageDialog("site"));
+document.querySelector("#manage-building-button").addEventListener("click", () => openManageDialog("building"));
+document.querySelector("#manage-space-button").addEventListener("click", () => openManageDialog("space"));
 folderForm.addEventListener("submit", createFolderFromDialog);
 document.querySelector("#cancel-folder-button").addEventListener("click", () => folderDialog.close());
+renameForm.addEventListener("submit", renameFolderFromDialog);
+document.querySelector("#close-manage-button").addEventListener("click", () => manageDialog.close());
+beginDeleteButton.addEventListener("click", () => {
+  manageContent.hidden = true;
+  deleteConfirmation.hidden = false;
+});
+document.querySelector("#cancel-delete-button").addEventListener("click", () => {
+  deleteConfirmation.hidden = true;
+  manageContent.hidden = false;
+});
+confirmDeleteButton.addEventListener("click", confirmFolderDeletion);
 openCameraButton.addEventListener("click", startCamera);
 document.querySelector("#close-camera-button").addEventListener("click", closeCamera);
 captureButton.addEventListener("click", captureFrame);
