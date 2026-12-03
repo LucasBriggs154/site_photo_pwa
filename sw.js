@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "field-frame-shell-v17";
+const CACHE_NAME = "field-frame-shell-v21";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -9,6 +9,7 @@ const APP_SHELL = [
   "./manifest.webmanifest",
   "./icons/icon-192.svg",
   "./icons/icon-512.svg",
+  "./icons/apple-touch-icon.png",
 ];
 
 self.addEventListener("install", (event) => {

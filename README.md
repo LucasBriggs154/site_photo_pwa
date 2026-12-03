@@ -1,9 +1,9 @@
-# Field Frame
+# Site Assessment Companion
 
-Field Frame is a private, installable photo log for recording photos at work
-sites. It is a standalone, dependency-free Progressive Web App (PWA) that
-stores photos and location data only in the current browser on the current
-device.
+Site Assessment Companion is a private, installable photo log for recording
+photos at work sites. It is a standalone, dependency-free Progressive Web App
+(PWA) that stores photos and location data only in the current browser on the
+current device.
 
 ## Features
 
@@ -35,7 +35,7 @@ device.
 
 ### Export a Site
 
-- Select a Site and choose **Export Site Photos**.
+- Select a Site, open the photo actions menu, and choose **Export Site Photos**.
 - Exports every photo in every Building and Space in that Site; photos from
   other Sites are excluded.
 - Places all exported photos together at the root of one ZIP archive, without
@@ -47,8 +47,10 @@ device.
 
 ### Import a Site
 
-- Choose **Import Site Photos** and select a ZIP archive from the device.
-- Imports Field Frame ZIP exports with photos stored at the archive root.
+- Open the photo actions menu, choose **Import Site Photos**, and select a ZIP
+  archive from the device.
+- Imports Site Assessment Companion ZIP exports with photos stored at the
+  archive root.
 - Creates a Site from the ZIP filename, then creates Buildings and Spaces from
   photo names in the `Building-Space-0001.jpg` format.
 - Restores each photo to its matching Space and preserves the photo sequence
@@ -62,6 +64,7 @@ underscores. The underscore is the only permitted special character.
 ### PWA and offline support
 
 - Can be installed from a supported browser.
+- Includes a dedicated Apple touch icon for iOS Home Screen installation.
 - Uses a service worker to cache the app shell.
 - IndexedDB and cached app files remain available without a network connection
   after the app has been loaded successfully.
@@ -101,8 +104,8 @@ HTTPS URL in a mobile browser.
 5. Open the camera and grant permission when requested.
 6. Capture one or more photos.
 7. Select a photo in the log to view, move, or delete it.
-8. Select a Site and choose **Export Site Photos** to export its photos.
-9. Choose **Import Site Photos** to restore a previously exported Site ZIP.
+8. Select a Site, open the photo actions menu, and choose **Export Site Photos**.
+9. Choose **Import Site Photos** from the photo actions menu to restore a Site ZIP.
 
 Close the camera with the close control when the capture session is finished.
 The app does not connect to a server or share captured photos automatically.

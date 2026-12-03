@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Field Frame — Private Photo Log",
-  "short_name": "Field Frame",
+  "name": "Site Assessment Companion — Private Photo Log",
+  "short_name": "Site Assessment Companion",
   "description": "A private, offline-ready camera and photo log for your device.",
   "start_url": "./",
   "scope": "./",
@@ -20,6 +20,12 @@
       "src": "./icons/icon-512.svg",
       "sizes": "512x512",
       "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
       "purpose": "any"
     }
   ]

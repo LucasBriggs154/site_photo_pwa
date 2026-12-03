@@ -45,8 +45,15 @@ main { padding-top: 28px; }
 .section-heading { margin-bottom: 16px; }
 .section-heading h1, .section-heading h2 { margin: 0; font-family: var(--serif); font-size: 29px; font-weight: 500; letter-spacing: -.3px; }
 .location-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.location-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .location-heading .button { min-height: 40px; }
+.photo-actions-menu { position: relative; }
+.photo-actions-menu > summary { width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid #dfe1d8; border-radius: 10px; color: var(--green); background: #edf0e9; cursor: pointer; list-style: none; }
+.photo-actions-menu > summary::-webkit-details-marker { display: none; }
+.photo-actions-menu > summary:hover, .photo-actions-menu[open] > summary { background: #e2e8de; }
+.photo-actions-menu > summary:focus-visible { outline: 3px solid #8eaa91; outline-offset: 3px; }
+.photo-actions-menu svg { width: 21px; height: 21px; }
+.photo-actions-list { position: absolute; z-index: 4; top: calc(100% + 8px); right: 0; min-width: 210px; padding: 6px; display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 12px 30px rgb(45 56 46 / 14%); }
+.photo-actions-list .button { width: 100%; justify-content: flex-start; }
 .location-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .location-field { min-width: 0; display: grid; gap: 7px; }
 .location-field > label, .folder-name-label { color: #536056; font-size: 12px; font-weight: 600; }

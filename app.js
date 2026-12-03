@@ -22,6 +22,8 @@ const spaceSelect = document.querySelector("#space-select");
 const importSiteButton = document.querySelector("#import-site-button");
 const importSiteFile = document.querySelector("#import-site-file");
 const exportSiteButton = document.querySelector("#export-site-button");
+const photoActionsMenu = document.querySelector("#photo-actions-menu");
+const photoActionsSummary = photoActionsMenu.querySelector("summary");
 const folderDialog = document.querySelector("#folder-dialog");
 const folderForm = document.querySelector("#folder-form");
 const folderNameInput = document.querySelector("#folder-name-input");
@@ -561,7 +563,7 @@ async function parsePhotoArchive(file) {
       endRecord.getUint16(endRecordOffset + 8, true) !==
         endRecord.getUint16(endRecordOffset + 10, true) ||
       endRecord.getUint16(endRecordOffset + 20, true) !== 0) {
-    throw new Error("Only single-disk Field Frame ZIP archives are supported.");
+    throw new Error("Only single-disk Site Assessment Companion ZIP archives are supported.");
   }
 
   const entryCount = endRecord.getUint16(endRecordOffset + 10, true);
@@ -611,12 +613,12 @@ async function parsePhotoArchive(file) {
       throw new Error("The ZIP archive has a damaged file directory.");
     }
     if (filenameLength > 1024 || extraLength !== 0 || commentLength !== 0) {
-      throw new Error("Only Field Frame ZIP exports are supported.");
+      throw new Error("Only Site Assessment Companion ZIP exports are supported.");
     }
     if (flags !== 0x0800 || compressionMethod !== 0 ||
         compressedSize !== uncompressedSize || compressedSize === 0xffffffff ||
         diskNumber !== 0 || localHeaderOffset === 0xffffffff) {
-      throw new Error("Only uncompressed Field Frame photo exports are supported.");
+      throw new Error("Only uncompressed Site Assessment Companion photo exports are supported.");
     }
 
     const filenameBytes = centralBytes.slice(centralOffset + 46, centralOffset + 46 + filenameLength);
@@ -789,7 +791,7 @@ async function importSiteArchive(file) {
   renderLocations();
   try {
     if (!file.name.toLocaleLowerCase().endsWith(".zip")) {
-      throw new Error("Choose a ZIP archive exported by Field Frame.");
+      throw new Error("Choose a ZIP archive exported by Site Assessment Companion.");
     }
     const siteName = file.name.slice(0, -4).trim();
     if (!siteName) throw new Error("The ZIP filename must include a Site name.");
@@ -1723,13 +1725,32 @@ document.querySelector("#add-space-button").addEventListener("click", () => open
 document.querySelector("#manage-site-button").addEventListener("click", () => openManageDialog("site"));
 document.querySelector("#manage-building-button").addEventListener("click", () => openManageDialog("building"));
 document.querySelector("#manage-space-button").addEventListener("click", () => openManageDialog("space"));
-importSiteButton.addEventListener("click", () => importSiteFile.click());
+importSiteButton.addEventListener("click", () => {
+  photoActionsMenu.open = false;
+  photoActionsSummary.focus();
+  importSiteFile.click();
+});
 importSiteFile.addEventListener("change", () => {
   const file = importSiteFile.files?.[0];
   importSiteFile.value = "";
   if (file) importSiteArchive(file);
 });
-exportSiteButton.addEventListener("click", exportSelectedSite);
+exportSiteButton.addEventListener("click", () => {
+  photoActionsMenu.open = false;
+  photoActionsSummary.focus();
+  exportSelectedSite();
+});
+document.addEventListener("click", (event) => {
+  if (photoActionsMenu.open && !photoActionsMenu.contains(event.target)) {
+    photoActionsMenu.open = false;
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && photoActionsMenu.open) {
+    photoActionsMenu.open = false;
+    photoActionsSummary.focus();
+  }
+});
 folderForm.addEventListener("submit", createFolderFromDialog);
 document.querySelector("#cancel-folder-button").addEventListener("click", () => folderDialog.close());
 renameForm.addEventListener("submit", renameFolderFromDialog);
