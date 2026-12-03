@@ -14,8 +14,11 @@ photos on the current device. It is separate from the Flutter project.
   their photos.
 - Captures photos only after a Space is selected and stores them under that
   Space in this site's IndexedDB database.
+- Names photos `Building-Space-0001` using a sequence for each Space, and
+  assigns the next destination sequence when a photo is moved.
 - Keeps the camera open across captures so multiple photos can be taken in one
   session; use the close control to end the session.
+- Moves saved photos to another Site, Building, and Space from the photo viewer.
 - Browses, views, and deletes saved photos.
 - Caches the app shell in a service worker so it opens offline after the first
   successful online visit.

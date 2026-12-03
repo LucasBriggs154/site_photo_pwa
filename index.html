@@ -121,10 +121,40 @@
 
     <dialog class="photo-dialog" id="photo-dialog" aria-label="Photo viewer">
       <div class="photo-dialog-bar">
-        <p id="photo-dialog-date"></p>
+        <div class="photo-dialog-heading">
+          <strong id="photo-dialog-name"></strong>
+          <p id="photo-dialog-date"></p>
+        </div>
         <button class="icon-button" id="close-photo-button" type="button" aria-label="Close photo">×</button>
       </div>
       <img id="photo-dialog-image" alt="Saved field photo">
+      <div class="photo-move-panel">
+        <button class="button button-secondary" id="move-photo-button" type="button">Change location</button>
+        <form id="move-photo-form" hidden>
+          <div class="photo-move-grid">
+            <label>Site
+              <select id="move-site-select">
+                <option value="">Choose a Site</option>
+              </select>
+            </label>
+            <label>Building
+              <select id="move-building-select" disabled>
+                <option value="">Choose a Building</option>
+              </select>
+            </label>
+            <label>Space
+              <select id="move-space-select" disabled>
+                <option value="">Choose a Space</option>
+              </select>
+            </label>
+          </div>
+          <p class="folder-error" id="move-photo-error" role="alert" hidden></p>
+          <div class="photo-move-actions">
+            <button class="button button-secondary" id="cancel-move-button" type="button">Cancel</button>
+            <button class="button button-primary" id="save-move-button" type="submit" disabled>Move photo</button>
+          </div>
+        </form>
+      </div>
       <div class="photo-dialog-actions">
         <span id="photo-dialog-location"></span>
         <button class="button button-danger" id="delete-photo-button" type="button">Delete photo</button>

@@ -1,7 +1,7 @@
 "use strict";
 
 const DATABASE_NAME = "field-frame";
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 const PHOTO_STORE = "photos";
 const FOLDER_STORE = "folders";
 
@@ -38,8 +38,18 @@ const deleteWarning = document.querySelector("#delete-warning");
 const confirmDeleteButton = document.querySelector("#confirm-delete-button");
 const photoDialog = document.querySelector("#photo-dialog");
 const photoDialogImage = document.querySelector("#photo-dialog-image");
+const closePhotoButton = document.querySelector("#close-photo-button");
+const deletePhotoButton = document.querySelector("#delete-photo-button");
+const photoDialogName = document.querySelector("#photo-dialog-name");
 const photoDialogDate = document.querySelector("#photo-dialog-date");
 const photoDialogLocation = document.querySelector("#photo-dialog-location");
+const movePhotoButton = document.querySelector("#move-photo-button");
+const movePhotoForm = document.querySelector("#move-photo-form");
+const movePhotoError = document.querySelector("#move-photo-error");
+const moveSiteSelect = document.querySelector("#move-site-select");
+const moveBuildingSelect = document.querySelector("#move-building-select");
+const moveSpaceSelect = document.querySelector("#move-space-select");
+const saveMoveButton = document.querySelector("#save-move-button");
 const toast = document.querySelector("#toast");
 
 let databasePromise;
@@ -47,6 +57,10 @@ let cameraStream;
 let cameraStarting = false;
 let activePhotoId;
 let activePhotoSpaceId;
+let moveSiteId = "";
+let moveBuildingId = "";
+let moveSpaceId = "";
+let moveInProgress = false;
 let pendingFolderType;
 let pendingManageType;
 let pendingManageFolderId;
@@ -69,6 +83,16 @@ function createId() {
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 cameraStarting = false;
+
+function formatPhotoName(buildingName, spaceName, index) {
+  return `${buildingName}-${spaceName}-${String(index).padStart(4, "0")}`;
+}
+
+function photoIndex(name) {
+  const match = typeof name === "string" && name.match(/-(\d+)$/);
+  const index = match ? Number(match[1]) : undefined;
+  return Number.isSafeInteger(index) && index > 0 ? index : undefined;
+}
 
 function createLegacyFolders() {
   const site = { id: createId(), type: "site", name: "Unsorted", parentId: null, legacy: true };
@@ -94,13 +118,50 @@ function openDatabase() {
         if (!photos.indexNames.contains("bySpace")) {
           photos.createIndex("bySpace", "spaceId", { unique: false });
         }
+        if (!photos.indexNames.contains("bySpaceCreatedAt")) {
+          photos.createIndex("bySpaceCreatedAt", ["spaceId", "createdAt"], { unique: false });
+        }
+
+        const migratePhotoNames = () => {
+          const foldersRequest = folderStore.getAll();
+          foldersRequest.onsuccess = () => {
+            const folderRecords = foldersRequest.result;
+            const foldersById = new Map(folderRecords.map((folder) => [folder.id, folder]));
+            const nextIndexes = new Map();
+            const cursorRequest = photos.index("bySpaceCreatedAt").openCursor();
+            cursorRequest.onsuccess = () => {
+              const cursor = cursorRequest.result;
+              if (!cursor) {
+                for (const folder of folderRecords) {
+                  if (folder.type !== "space") continue;
+                  folder.nextPhotoIndex = nextIndexes.get(folder.id) || 1;
+                  folderStore.put(folder);
+                }
+                return;
+              }
+              const photo = cursor.value;
+              const space = foldersById.get(photo.spaceId);
+              const building = space && foldersById.get(space.parentId);
+              if (space?.type === "space" && building?.type === "building") {
+                const index = nextIndexes.get(space.id) || 1;
+                photo.name = formatPhotoName(building.name, space.name, index);
+                cursor.update(photo);
+                nextIndexes.set(space.id, index + 1);
+              }
+              cursor.continue();
+            };
+          };
+        };
 
         if (event.oldVersion < 2) {
           let legacyFolders;
           const cursorRequest = photos.openCursor();
           cursorRequest.onsuccess = () => {
             const cursor = cursorRequest.result;
-            if (!cursor) return;
+            if (!cursor) {
+              migratePhotoNames();
+              return;
+            }
             if (!legacyFolders) {
               legacyFolders = createLegacyFolders();
               folderStore.add(legacyFolders.site);
@@ -111,6 +172,8 @@ function openDatabase() {
             cursor.update({ ...cursor.value, spaceId: legacyFolders.space.id });
             cursor.continue();
           };
+        } else if (event.oldVersion < 3) {
+          migratePhotoNames();
         }
       };
       request.onsuccess = () => {
@@ -157,22 +220,147 @@ function listPhotosInSpace(spaceId) {
   );
 }
 
-function savePhoto(blob, spaceId) {
-  const photo = {
-    id: createId(),
-    blob,
-    spaceId,
-    createdAt: new Date().toISOString(),
-  };
-  return transact([PHOTO_STORE], "readwrite", (stores) => stores[PHOTO_STORE].add(photo));
+async function savePhoto(blob, spaceId) {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction([FOLDER_STORE, PHOTO_STORE], "readwrite");
+    const folderStore = transaction.objectStore(FOLDER_STORE);
+    const photoStore = transaction.objectStore(PHOTO_STORE);
+    const spaceRequest = folderStore.get(spaceId);
+    let savedPhoto;
+    let savedSpace;
+    let operationError;
+
+    spaceRequest.onsuccess = () => {
+      const space = spaceRequest.result;
+      if (!space || space.type !== "space") {
+        operationError = new Error("The selected Space no longer exists.");
+        transaction.abort();
+        return;
+      }
+      const buildingRequest = folderStore.get(space.parentId);
+      buildingRequest.onsuccess = () => {
+        const building = buildingRequest.result;
+        if (!building || building.type !== "building") {
+          operationError = new Error("The selected Space no longer has a Building.");
+          transaction.abort();
+          return;
+        }
+        const index = space.nextPhotoIndex;
+        if (!Number.isSafeInteger(index) || index < 1 || index === Number.MAX_SAFE_INTEGER) {
+          operationError = new Error("Photo numbering is unavailable for this Space. Reload the app and try again.");
+          transaction.abort();
+          return;
+        }
+        savedPhoto = {
+          id: createId(),
+          blob,
+          spaceId,
+          name: formatPhotoName(building.name, space.name, index),
+          createdAt: new Date().toISOString(),
+        };
+        savedSpace = { ...space, nextPhotoIndex: index + 1 };
+        folderStore.put(savedSpace);
+        photoStore.add(savedPhoto);
+      };
+    };
+
+    transaction.oncomplete = () => {
+      folders = folders.map((folder) =>
+        folder.id === savedSpace.id ? savedSpace : folder,
+      );
+      resolve(savedPhoto);
+    };
+    transaction.onabort = () => reject(
+      operationError ?? transaction.error ?? new Error("Saving the photo was aborted."),
+    );
+    transaction.onerror = () => reject(
+      operationError ?? transaction.error ?? new Error("Could not save this photo."),
+    );
+  });
 }
 
-async function deletePhoto(id, spaceId) {
-  await transact([PHOTO_STORE], "readwrite", (stores) =>
-    stores[PHOTO_STORE].delete(id),
-  );
-  if (!spaceId || (await listPhotosInSpace(spaceId)).length !== 0) return;
+async function movePhoto(photoId, targetSpaceId) {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction([FOLDER_STORE, PHOTO_STORE], "readwrite");
+    const folderStore = transaction.objectStore(FOLDER_STORE);
+    const photoStore = transaction.objectStore(PHOTO_STORE);
+    const photoRequest = photoStore.get(photoId);
+    const spaceRequest = folderStore.get(targetSpaceId);
+    let movedPhoto;
+    let movedSpace;
+    let operationError;
+    let hasPhoto = false;
+    let hasSpace = false;
+    let moveStarted = false;
 
+    const abortWith = (message) => {
+      operationError = new Error(message);
+      transaction.abort();
+    };
+    const moveWhenReady = () => {
+      if (!hasPhoto || !hasSpace || moveStarted) return;
+      moveStarted = true;
+      const photo = photoRequest.result;
+      const space = spaceRequest.result;
+      if (!photo) {
+        abortWith("This photo no longer exists.");
+        return;
+      }
+      if (!space || space.type !== "space") {
+        abortWith("Choose a valid destination Space.");
+        return;
+      }
+      if (photo.spaceId === targetSpaceId) {
+        movedPhoto = photo;
+        movedSpace = space;
+        return;
+      }
+
+      const buildingRequest = folderStore.get(space.parentId);
+      buildingRequest.onsuccess = () => {
+        const building = buildingRequest.result;
+        if (!building || building.type !== "building") {
+          abortWith("The destination Space no longer has a Building.");
+          return;
+        }
+        const index = space.nextPhotoIndex;
+        if (!Number.isSafeInteger(index) || index < 1 || index === Number.MAX_SAFE_INTEGER) {
+          abortWith("Photo numbering is unavailable for the destination Space. Reload the app and try again.");
+          return;
+        }
+        movedPhoto = {
+          ...photo,
+          spaceId: targetSpaceId,
+          name: formatPhotoName(building.name, space.name, index),
+        };
+        movedSpace = { ...space, nextPhotoIndex: index + 1 };
+        folderStore.put(movedSpace);
+        photoStore.put(movedPhoto);
+      };
+    };
+
+    photoRequest.onsuccess = () => {
+      hasPhoto = true;
+      moveWhenReady();
+    };
+    spaceRequest.onsuccess = () => {
+      hasSpace = true;
+      moveWhenReady();
+    };
+    transaction.oncomplete = () => resolve({ photo: movedPhoto, space: movedSpace });
+    transaction.onabort = () => reject(
+      operationError ?? transaction.error ?? new Error("Moving the photo was aborted."),
+    );
+    transaction.onerror = () => reject(
+      operationError ?? transaction.error ?? new Error("Could not move this photo."),
+    );
+  });
+}
+
+async function cleanupEmptyLegacySpace(spaceId) {
+  if (!spaceId || (await listPhotosInSpace(spaceId)).length !== 0) return;
   const currentFolders = await listFolders();
   const space = currentFolders.find((folder) =>
     folder.id === spaceId && folder.type === "space" && folder.legacy,
@@ -182,28 +370,42 @@ async function deletePhoto(id, spaceId) {
   await transact([FOLDER_STORE], "readwrite", (stores) =>
     stores[FOLDER_STORE].delete(space.id),
   );
+  const removedIds = new Set([space.id]);
   const remainingFolders = await listFolders();
   const building = remainingFolders.find((folder) =>
     folder.id === space.parentId && folder.type === "building" && folder.legacy,
   );
   if (!building || remainingFolders.some((folder) =>
     folder.type === "space" && folder.parentId === building.id,
-  )) return;
+  )) {
+    folders = folders.filter((folder) => !removedIds.has(folder.id));
+    return;
+  }
 
   await transact([FOLDER_STORE], "readwrite", (stores) =>
     stores[FOLDER_STORE].delete(building.id),
   );
+  removedIds.add(building.id);
   const foldersAfterBuildingRemoval = await listFolders();
   const site = foldersAfterBuildingRemoval.find((folder) =>
     folder.id === building.parentId && folder.type === "site" && folder.legacy,
   );
-  if (!site || foldersAfterBuildingRemoval.some((folder) =>
+  if (site && !foldersAfterBuildingRemoval.some((folder) =>
     folder.type === "building" && folder.parentId === site.id,
-  )) return;
+  )) {
+    await transact([FOLDER_STORE], "readwrite", (stores) =>
+      stores[FOLDER_STORE].delete(site.id),
+    );
+    removedIds.add(site.id);
+  }
+  folders = folders.filter((folder) => !removedIds.has(folder.id));
+}
 
-  await transact([FOLDER_STORE], "readwrite", (stores) =>
-    stores[FOLDER_STORE].delete(site.id),
+async function deletePhoto(id, spaceId) {
+  await transact([PHOTO_STORE], "readwrite", (stores) =>
+    stores[PHOTO_STORE].delete(id),
   );
+  await cleanupEmptyLegacySpace(spaceId);
 }
 
 async function addFolder(type, name, parentId) {
@@ -226,7 +428,13 @@ async function addFolder(type, name, parentId) {
   );
   if (duplicate) throw new Error(`A ${type} with that name already exists here.`);
 
-  const folder = { id: createId(), type, name: normalizedName, parentId };
+  const folder = {
+    id: createId(),
+    type,
+    name: normalizedName,
+    parentId,
+    ...(type === "space" ? { nextPhotoIndex: 1 } : {}),
+  };
   await transact([FOLDER_STORE], "readwrite", (stores) =>
     stores[FOLDER_STORE].add(folder),
   );
@@ -250,9 +458,53 @@ async function renameFolder(folderId, type, name) {
   if (duplicate) throw new Error(`A ${type} with that name already exists here.`);
 
   const renamedFolder = { ...folder, name: normalizedName };
-  await transact([FOLDER_STORE], "readwrite", (stores) =>
-    stores[FOLDER_STORE].put(renamedFolder),
-  );
+  const spaces = type === "space"
+    ? [renamedFolder]
+    : type === "building"
+      ? folders.filter((item) => item.type === "space" && item.parentId === folderId)
+      : [];
+  const database = await openDatabase();
+  await new Promise((resolve, reject) => {
+    const transaction = database.transaction([FOLDER_STORE, PHOTO_STORE], "readwrite");
+    const folderStore = transaction.objectStore(FOLDER_STORE);
+    const photoStore = transaction.objectStore(PHOTO_STORE);
+    let operationError;
+
+    folderStore.put(renamedFolder);
+    for (const space of spaces) {
+      const building = type === "building" ? renamedFolder : folderById(space.parentId);
+      if (!building || building.type !== "building") {
+        operationError = new Error("The Space's Building no longer exists.");
+        transaction.abort();
+        return;
+      }
+      const request = photoStore.index("bySpace")
+        .openCursor(IDBKeyRange.only(space.id));
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        const index = photoIndex(cursor.value.name);
+        if (index === undefined) {
+          operationError = new Error(`Could not determine the photo number for "${cursor.value.name}".`);
+          transaction.abort();
+          return;
+        }
+        cursor.update({
+          ...cursor.value,
+          name: formatPhotoName(building.name, space.name, index),
+        });
+        cursor.continue();
+      };
+    }
+
+    transaction.oncomplete = resolve;
+    transaction.onabort = () => reject(
+      operationError ?? transaction.error ?? new Error("Renaming this location was aborted."),
+    );
+    transaction.onerror = () => reject(
+      operationError ?? transaction.error ?? new Error("Could not rename this location."),
+    );
+  });
   folders = folders.map((item) => item.id === folderId ? renamedFolder : item);
 }
 
@@ -427,7 +679,7 @@ function makePhotoCard(photo) {
   const card = document.createElement("button");
   card.className = "photo-card";
   card.type = "button";
-  card.setAttribute("aria-label", `View photo saved ${formatDate(photo.createdAt)}`);
+  card.setAttribute("aria-label", `View ${photo.name || "photo"} saved ${formatDate(photo.createdAt)}`);
 
   const image = document.createElement("img");
   image.className = "photo-thumb";
@@ -439,7 +691,7 @@ function makePhotoCard(photo) {
   const meta = document.createElement("span");
   meta.className = "photo-meta";
   const title = document.createElement("strong");
-  title.textContent = "Field photo";
+  title.textContent = photo.name || "Field photo";
   const date = document.createElement("span");
   date.textContent = formatDate(photo.createdAt);
   meta.append(title, date);
@@ -475,14 +727,52 @@ function refreshView() {
   return refreshGallery();
 }
 
+function renderMoveLocations() {
+  const sites = folders.filter((folder) => folder.type === "site");
+  appendOptions(moveSiteSelect, "Choose a Site", sites, moveSiteId);
+  moveSiteId = moveSiteSelect.value;
+
+  const buildings = folders.filter((folder) =>
+    folder.type === "building" && folder.parentId === moveSiteId,
+  );
+  appendOptions(moveBuildingSelect, "Choose a Building", buildings, moveBuildingId);
+  moveBuildingId = moveBuildingSelect.value;
+
+  const spaces = folders.filter((folder) =>
+    folder.type === "space" && folder.parentId === moveBuildingId,
+  );
+  appendOptions(moveSpaceSelect, "Choose a Space", spaces, moveSpaceId);
+  moveSpaceId = moveSpaceSelect.value;
+
+  moveSiteSelect.disabled = moveInProgress;
+  moveBuildingSelect.disabled = moveInProgress || !moveSiteId;
+  moveSpaceSelect.disabled = moveInProgress || !moveBuildingId;
+  saveMoveButton.disabled = moveInProgress ||
+    !moveSpaceId ||
+    moveSpaceId === activePhotoSpaceId;
+  movePhotoButton.disabled = moveInProgress;
+  deletePhotoButton.disabled = moveInProgress;
+}
+
 function showPhoto(photo) {
   activePhotoId = photo.id;
   activePhotoSpaceId = photo.spaceId;
   photoDialogImage.src = URL.createObjectURL(photo.blob);
   objectUrls.add(photoDialogImage.src);
   const location = folderPath(photo.spaceId);
+  const space = folderById(photo.spaceId);
+  const building = space && folderById(space.parentId);
+  const site = building && folderById(building.parentId);
+  moveSiteId = site?.id || "";
+  moveBuildingId = building?.id || "";
+  moveSpaceId = space?.id || "";
+  photoDialogName.textContent = photo.name || "Field photo";
+  photoDialogImage.alt = photo.name || "Saved field photo";
   photoDialogDate.textContent = formatDate(photo.createdAt);
   photoDialogLocation.textContent = location.join(" › ");
+  movePhotoForm.hidden = true;
+  movePhotoError.hidden = true;
+  renderMoveLocations();
   photoDialog.showModal();
 }
 
@@ -730,6 +1020,61 @@ async function confirmFolderDeletion() {
   }
 }
 
+async function movePhotoFromDialog(event) {
+  event.preventDefault();
+  if (!activePhotoId || !moveSpaceId || moveInProgress) return;
+  const photoId = activePhotoId;
+  const sourceSpaceId = activePhotoSpaceId;
+  const targetSpaceId = moveSpaceId;
+  moveInProgress = true;
+  movePhotoError.hidden = true;
+  renderMoveLocations();
+
+  try {
+    const result = await movePhoto(photoId, targetSpaceId);
+    if (result.photo.spaceId === sourceSpaceId) {
+      movePhotoError.textContent = "This photo is already in that Space.";
+      movePhotoError.hidden = false;
+      return;
+    }
+
+    let cleanupWarning = "";
+    try {
+      await cleanupEmptyLegacySpace(sourceSpaceId);
+    } catch (error) {
+      cleanupWarning = ` The empty legacy location could not be removed: ${error.message || "storage is unavailable."}`;
+    }
+    folders = folders.map((folder) =>
+      folder.id === result.space.id ? result.space : folder,
+    );
+    const building = folderById(result.space.parentId);
+    const site = building && folderById(building.parentId);
+    if (!building || !site) {
+      throw new Error("The photo moved, but its destination location could not be loaded.");
+    }
+    selectedSiteId = site.id;
+    selectedBuildingId = building.id;
+    selectedSpaceId = result.space.id;
+    saveSelection();
+    if (photoDialog.open) photoDialog.close();
+    const refreshed = await refreshView();
+    showToast(refreshed
+      ? `${result.photo.name} moved to ${building.name} › ${result.space.name}.${cleanupWarning}`
+      : `Photo moved to ${building.name} › ${result.space.name}, but the gallery could not refresh.${cleanupWarning}`);
+  } catch (error) {
+    const message = `Could not move this photo: ${error.message || "storage is unavailable."}`;
+    if (photoDialog.open) {
+      movePhotoError.textContent = message;
+      movePhotoError.hidden = false;
+    } else {
+      showToast(message);
+    }
+  } finally {
+    moveInProgress = false;
+    if (photoDialog.open) renderMoveLocations();
+  }
+}
+
 siteSelect.addEventListener("change", () => {
   selectedSiteId = siteSelect.value;
   selectedBuildingId = "";
@@ -770,13 +1115,48 @@ confirmDeleteButton.addEventListener("click", confirmFolderDeletion);
 openCameraButton.addEventListener("click", startCamera);
 document.querySelector("#close-camera-button").addEventListener("click", closeCamera);
 captureButton.addEventListener("click", captureFrame);
-document.querySelector("#close-photo-button").addEventListener("click", () => photoDialog.close());
+closePhotoButton.addEventListener("click", () => photoDialog.close());
 photoDialog.addEventListener("close", () => {
   releasePhotoDialogUrl();
   activePhotoId = undefined;
   activePhotoSpaceId = undefined;
+  moveSiteId = "";
+  moveBuildingId = "";
+  moveSpaceId = "";
+  movePhotoForm.hidden = true;
 });
-document.querySelector("#delete-photo-button").addEventListener("click", async () => {
+movePhotoButton.addEventListener("click", () => {
+  movePhotoForm.hidden = !movePhotoForm.hidden;
+  movePhotoError.hidden = true;
+});
+moveSiteSelect.addEventListener("change", () => {
+  moveSiteId = moveSiteSelect.value;
+  moveBuildingId = "";
+  moveSpaceId = "";
+  renderMoveLocations();
+});
+moveBuildingSelect.addEventListener("change", () => {
+  moveBuildingId = moveBuildingSelect.value;
+  moveSpaceId = "";
+  renderMoveLocations();
+});
+moveSpaceSelect.addEventListener("change", () => {
+  moveSpaceId = moveSpaceSelect.value;
+  renderMoveLocations();
+});
+movePhotoForm.addEventListener("submit", movePhotoFromDialog);
+document.querySelector("#cancel-move-button").addEventListener("click", () => {
+  movePhotoForm.hidden = true;
+  movePhotoError.hidden = true;
+  const space = folderById(activePhotoSpaceId);
+  const building = space && folderById(space.parentId);
+  const site = building && folderById(building.parentId);
+  moveSiteId = site?.id || "";
+  moveBuildingId = building?.id || "";
+  moveSpaceId = space?.id || "";
+  renderMoveLocations();
+});
+deletePhotoButton.addEventListener("click", async () => {
   if (!activePhotoId || !window.confirm("Delete this photo from this device? This cannot be undone.")) return;
   try {
     await deletePhoto(activePhotoId, activePhotoSpaceId);
