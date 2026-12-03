@@ -1,64 +1,108 @@
 # Field Frame
 
-A standalone, dependency-free Progressive Web App MVP for capturing and keeping
-photos on the current device. It is separate from the Flutter project.
+Field Frame is a private, installable photo log for recording photos at work
+sites. It is a standalone, dependency-free Progressive Web App (PWA) that
+stores photos and location data only in the current browser on the current
+device.
 
-## What it does
+## Features
 
-- Opens the browser camera after an explicit user action and requests the
-  rear-facing camera when available.
-- Organizes locations as Sites, Buildings within Sites, and Spaces within
-  Buildings.
-- Renames locations without changing their hierarchy or photo associations,
-  and confirms before deleting a location together with all descendants and
-  their photos.
-- Captures photos only after a Space is selected and stores them under that
-  Space in this site's IndexedDB database.
-- Names photos `Building-Space-0001` using a sequence for each Space, and
-  assigns the next destination sequence when a photo is moved.
-- Keeps the camera open across captures so multiple photos can be taken in one
-  session; use the close control to end the session.
-- Moves saved photos to another Site, Building, and Space from the photo viewer.
-- Browses, views, and deletes saved photos.
-- Caches the app shell in a service worker so it opens offline after the first
-  successful online visit.
-- Can be installed from the browser menu where supported.
+### Organize locations
+
+- Create a hierarchy of **Sites**, **Buildings**, and **Spaces**.
+- Add, rename, and delete locations.
+- Deleting a Site or Building removes all of its descendants and their photos.
+- The selected location path is remembered between visits.
+
+### Capture photos
+
+- Opens the rear-facing camera where the browser and device support it.
+- Requires a complete Site, Building, and Space selection before capture.
+- Keeps the camera open so multiple photos can be captured in one session.
+- Saves photos as JPEG images in IndexedDB.
+- Names photos using the Building and Space, for example
+  `Main Building-Room 101-0001`.
+- Assigns a new sequential number within each Space.
+
+### Manage the photo log
+
+- Browse photos for the selected Space.
+- Open photos in a full-screen viewer.
+- Move photos to another Site, Building, and Space.
+- A moved photo receives the next available sequence number in its destination
+  Space.
+- Delete individual photos or confirm deletion of an entire location tree.
+
+### PWA and offline support
+
+- Can be installed from a supported browser.
+- Uses a service worker to cache the app shell.
+- IndexedDB and cached app files remain available without a network connection
+  after the app has been loaded successfully.
+- Uses a portrait, standalone layout with responsive controls.
+
+## Requirements
+
+- A modern browser with IndexedDB and service worker support.
+- HTTPS or `localhost` for camera access and PWA features.
+- Camera permission for photo capture.
+
+Camera access is controlled by the browser and device. The app requests the
+environment-facing camera but may fall back to another available camera when
+necessary.
 
 ## Run locally
 
-Camera access and service workers require a secure context. `localhost` counts
-as secure for local development.
+From the project directory, start any static HTTP server. The built-in Python
+server can be used from the parent directory:
 
-```shell
+```sh
 cd site_photo_pwa
 python -m http.server 8000
 ```
 
-Open <http://localhost:8000> in a modern browser. To try it on a phone, deploy
-the folder to a static host with HTTPS, then visit the HTTPS URL on the device.
+Open `http://localhost:8000` in a modern browser.
 
-## Deploy with GitHub Pages
+For use on a phone, deploy the project to an HTTPS static host and open the
+HTTPS URL in a mobile browser.
 
-Create a GitHub repository with this project at its root, push the `main`
-branch, and set **Settings → Pages → Build and deployment → Source** to
-**GitHub Actions**. The workflow at `.github/workflows/pages.yml` deploys the
-static files on each push to `main`; it can also be started manually from the
-Actions tab.
+## Basic usage
 
-After the first successful deployment, open the Pages URL on your phone while
-online, allow camera access, and install it from the browser menu. Visit it once
-while online before relying on offline mode.
+1. Create a **Site**.
+2. Select the Site, then create a **Building**.
+3. Select the Building, then create a **Space**.
+4. Choose the complete location path.
+5. Open the camera and grant permission when requested.
+6. Capture one or more photos.
+7. Select a photo in the log to view, move, or delete it.
+
+Close the camera with the close control when the capture session is finished.
+The app does not connect to a server or share captured photos automatically.
 
 ## Storage and privacy
 
-Photos remain in IndexedDB for this browser origin on this device. Photos from
-the first version are migrated into an `Unsorted → Unsorted → Unsorted` location;
-that temporary location is removed after its last photo is deleted. Photos are
-not uploaded or automatically added to the device's camera roll. Browser data
-clearing, private browsing, storage pressure, or changing the site origin can
-remove or hide them. This MVP does not include backup, sync, authentication,
-or export.
+Photos and location records are stored in IndexedDB in the browser origin.
+The current location selection is stored in `localStorage`.
 
-The browser must have granted camera permission for capture. After the app has
-loaded once while online, its cached interface and saved photos are available
-offline; the camera still depends on browser/device support and permission.
+Important limitations:
+
+- Photos do not upload to a server.
+- Photos are not added to the device camera roll.
+- Clearing browser data or private-browsing storage can remove saved photos.
+- Switching browsers, devices, origins, or HTTPS hosts may make existing data
+  unavailable.
+- Storage can be affected by browser storage limits or device storage pressure.
+- The app has no backup, sync, authentication, or export feature.
+
+The app migrates photos from older database versions into an
+`Unsorted → Unsorted → Unsorted` location. That temporary location is not shown
+after its last photo is removed.
+
+## Project structure
+
+- `index.html` - Application markup and dialogs.
+- `styles.css` - Responsive layout and PWA interface styling.
+- `app.js` - Camera, location, gallery, IndexedDB, migration, and UI logic.
+- `sw.js` - App-shell caching and offline fallback.
+- `manifest.webmanifest` - PWA metadata and installation settings.
+- `icons/` - PWA application icons.
