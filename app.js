@@ -19,6 +19,8 @@ const locationStatus = document.querySelector("#location-status");
 const siteSelect = document.querySelector("#site-select");
 const buildingSelect = document.querySelector("#building-select");
 const spaceSelect = document.querySelector("#space-select");
+const importSiteButton = document.querySelector("#import-site-button");
+const importSiteFile = document.querySelector("#import-site-file");
 const exportSiteButton = document.querySelector("#export-site-button");
 const folderDialog = document.querySelector("#folder-dialog");
 const folderForm = document.querySelector("#folder-form");
@@ -71,6 +73,7 @@ let selectedSpaceId = "";
 let folders = [];
 let toastTimeout;
 let didMigrateLegacyPhotos = false;
+let siteImportInProgress = false;
 let siteExportInProgress = false;
 const objectUrls = new Set();
 const crc32Table = (() => {
@@ -89,6 +92,23 @@ const folderTypes = {
   building: { label: "Building", parentType: "site" },
   space: { label: "Space", parentType: "building" },
 };
+const INVALID_LOCATION_NAME_MESSAGE =
+  "Oops! The only special character allowed in Site / Building / Space names is the mighty underscore ('_')";
+const PHOTO_EXTENSIONS = {
+  "image/gif": ".gif",
+  "image/heic": ".heic",
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/webp": ".webp",
+};
+const PHOTO_MIME_TYPES = {
+  ".gif": "image/gif",
+  ".heic": "image/heic",
+  ".jpeg": "image/jpeg",
+  ".jpg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+};
 
 function createId() {
   return crypto.randomUUID
@@ -99,6 +119,12 @@ cameraStarting = false;
 
 function formatPhotoName(buildingName, spaceName, index) {
   return `${buildingName}-${spaceName}-${String(index).padStart(4, "0")}`;
+}
+
+function validateLocationName(name) {
+  if (!/^[\p{L}\p{M}\p{N}_ ]+$/u.test(name)) {
+    throw new Error(INVALID_LOCATION_NAME_MESSAGE);
+  }
 }
 
 function photoIndex(name) {
@@ -241,20 +267,13 @@ function safeExportBaseName(value) {
 }
 
 function exportPhotoFilename(photo, usedNames) {
-  const extensions = {
-    "image/gif": ".gif",
-    "image/heic": ".heic",
-    "image/jpeg": ".jpg",
-    "image/png": ".png",
-    "image/webp": ".webp",
-  };
   const baseName = (typeof photo.name === "string" && photo.name.trim()
     ? photo.name
     : "photo")
     .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
     .replace(/^[. ]+|[. ]+$/g, "")
     .trim() || "photo";
-  const extension = extensions[photo.blob.type.toLowerCase()] || ".bin";
+  const extension = PHOTO_EXTENSIONS[photo.blob.type.toLowerCase()] || ".bin";
   const filename = /\.[a-z0-9]{1,8}$/i.test(baseName)
     ? baseName
     : `${baseName}${extension}`;
@@ -445,6 +464,363 @@ async function exportSelectedSite() {
     showToast(`Could not export Site photos: ${error.message || "photo storage is unavailable."}`);
   } finally {
     siteExportInProgress = false;
+    renderLocations();
+  }
+}
+
+function parseImportedPhotoName(filename) {
+  const extensionIndex = filename.lastIndexOf(".");
+  if (extensionIndex < 1) {
+    throw new Error("Every ZIP entry must be a named photo file.");
+  }
+  const extension = filename.slice(extensionIndex).toLowerCase();
+  const mimeType = PHOTO_MIME_TYPES[extension];
+  if (!mimeType) {
+    throw new Error(`Unsupported photo format in "${filename}".`);
+  }
+
+  const nameWithoutExtension = filename.slice(0, extensionIndex);
+  const indexMatch = nameWithoutExtension.match(/^(.*)-(\d{4,})$/u);
+  if (!indexMatch) {
+    throw new Error(`"${filename}" must use the Building-Space-0001 naming format.`);
+  }
+  const locationName = indexMatch[1];
+  const separatorIndex = locationName.indexOf("-");
+  if (separatorIndex < 1 || locationName.indexOf("-", separatorIndex + 1) !== -1) {
+    throw new Error(INVALID_LOCATION_NAME_MESSAGE);
+  }
+
+  const buildingName = locationName.slice(0, separatorIndex);
+  const spaceName = locationName.slice(separatorIndex + 1);
+  validateLocationName(buildingName);
+  validateLocationName(spaceName);
+  if (buildingName.length > 80 || spaceName.length > 80) {
+    throw new Error("Building and Space names must be 80 characters or fewer.");
+  }
+
+  const index = Number(indexMatch[2]);
+  if (!Number.isSafeInteger(index) || index < 1 || index === Number.MAX_SAFE_INTEGER) {
+    throw new Error(`"${filename}" has an invalid photo index.`);
+  }
+  if (String(index).padStart(4, "0") !== indexMatch[2]) {
+    throw new Error(`"${filename}" must use a four-digit photo index.`);
+  }
+  return {
+    buildingName,
+    spaceName,
+    index,
+    mimeType,
+  };
+}
+
+function zipEntryDateTime(date, time) {
+  const year = 1980 + ((date >>> 9) & 0x7f);
+  const month = (date >>> 5) & 0x0f;
+  const day = date & 0x1f;
+  const hours = (time >>> 11) & 0x1f;
+  const minutes = (time >>> 5) & 0x3f;
+  const seconds = (time & 0x1f) * 2;
+  const value = new Date(year, month - 1, day, hours, minutes, seconds);
+  if (month < 1 || month > 12 || day < 1 || day > 31 ||
+      hours > 23 || minutes > 59 || seconds > 59 ||
+      value.getFullYear() !== year ||
+      value.getMonth() !== month - 1 ||
+      value.getDate() !== day) {
+    throw new Error("The ZIP archive contains an invalid photo date.");
+  }
+  return value.toISOString();
+}
+
+async function parsePhotoArchive(file) {
+  const minimumEndRecordSize = 22;
+  const maximumCommentLength = 0xffff;
+  if (file.size < minimumEndRecordSize) {
+    throw new Error("The selected file is not a valid ZIP archive.");
+  }
+
+  const tailOffset = Math.max(0, file.size - minimumEndRecordSize - maximumCommentLength);
+  const tail = new Uint8Array(await file.slice(tailOffset).arrayBuffer());
+  const tailView = new DataView(tail.buffer);
+  let endRecordOffset = -1;
+  for (let offset = tail.length - minimumEndRecordSize; offset >= 0; offset -= 1) {
+    if (tailView.getUint32(offset, true) !== 0x06054b50) continue;
+    const commentLength = tailView.getUint16(offset + 20, true);
+    if (offset + minimumEndRecordSize + commentLength === tail.length) {
+      endRecordOffset = offset;
+      break;
+    }
+  }
+  if (endRecordOffset < 0) {
+    throw new Error("The selected file is not a valid ZIP archive.");
+  }
+
+  const endRecord = tailView;
+  const endRecordAbsoluteOffset = tailOffset + endRecordOffset;
+  if (endRecord.getUint16(endRecordOffset + 4, true) !== 0 ||
+      endRecord.getUint16(endRecordOffset + 6, true) !== 0 ||
+      endRecord.getUint16(endRecordOffset + 8, true) !==
+        endRecord.getUint16(endRecordOffset + 10, true) ||
+      endRecord.getUint16(endRecordOffset + 20, true) !== 0) {
+    throw new Error("Only single-disk Field Frame ZIP archives are supported.");
+  }
+
+  const entryCount = endRecord.getUint16(endRecordOffset + 10, true);
+  const centralDirectorySize = endRecord.getUint32(endRecordOffset + 12, true);
+  const centralDirectoryOffset = endRecord.getUint32(endRecordOffset + 16, true);
+  const maximumCentralDirectorySize = entryCount * (46 + 1024);
+  if (entryCount === 0 || centralDirectorySize === 0 ||
+      centralDirectorySize > maximumCentralDirectorySize ||
+      centralDirectorySize === 0xffffffff ||
+      centralDirectoryOffset === 0xffffffff ||
+      centralDirectoryOffset + centralDirectorySize !== endRecordAbsoluteOffset) {
+    throw new Error("The ZIP archive is empty or uses an unsupported ZIP format.");
+  }
+
+  const centralBytes = new Uint8Array(
+    await file.slice(
+      centralDirectoryOffset,
+      centralDirectoryOffset + centralDirectorySize,
+    ).arrayBuffer(),
+  );
+  const centralView = new DataView(centralBytes.buffer);
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const entries = [];
+  const entryRanges = [];
+  const usedFilenames = new Set();
+  let centralOffset = 0;
+
+  for (let entryIndex = 0; entryIndex < entryCount; entryIndex += 1) {
+    if (centralOffset + 46 > centralBytes.length ||
+        centralView.getUint32(centralOffset, true) !== 0x02014b50) {
+      throw new Error("The ZIP archive has a damaged file directory.");
+    }
+    const flags = centralView.getUint16(centralOffset + 8, true);
+    const compressionMethod = centralView.getUint16(centralOffset + 10, true);
+    const modifiedTime = centralView.getUint16(centralOffset + 12, true);
+    const modifiedDate = centralView.getUint16(centralOffset + 14, true);
+    const crc = centralView.getUint32(centralOffset + 16, true);
+    const compressedSize = centralView.getUint32(centralOffset + 20, true);
+    const uncompressedSize = centralView.getUint32(centralOffset + 24, true);
+    const filenameLength = centralView.getUint16(centralOffset + 28, true);
+    const extraLength = centralView.getUint16(centralOffset + 30, true);
+    const commentLength = centralView.getUint16(centralOffset + 32, true);
+    const diskNumber = centralView.getUint16(centralOffset + 34, true);
+    const localHeaderOffset = centralView.getUint32(centralOffset + 42, true);
+    const centralEntryEnd = centralOffset + 46 + filenameLength + extraLength + commentLength;
+    if (centralEntryEnd > centralBytes.length) {
+      throw new Error("The ZIP archive has a damaged file directory.");
+    }
+    if (filenameLength > 1024 || extraLength !== 0 || commentLength !== 0) {
+      throw new Error("Only Field Frame ZIP exports are supported.");
+    }
+    if (flags !== 0x0800 || compressionMethod !== 0 ||
+        compressedSize !== uncompressedSize || compressedSize === 0xffffffff ||
+        diskNumber !== 0 || localHeaderOffset === 0xffffffff) {
+      throw new Error("Only uncompressed Field Frame photo exports are supported.");
+    }
+
+    const filenameBytes = centralBytes.slice(centralOffset + 46, centralOffset + 46 + filenameLength);
+    let filename;
+    try {
+      filename = decoder.decode(filenameBytes);
+    } catch {
+      throw new Error("The ZIP archive contains an invalid photo filename.");
+    }
+    if (!filename || filename.includes("/") || filename.includes("\\") ||
+        filename.includes(":") || filename.startsWith(".")) {
+      throw new Error("ZIP photos must be stored as files at the archive root.");
+    }
+    const filenameKey = filename.toLocaleLowerCase();
+    if (usedFilenames.has(filenameKey)) {
+      throw new Error(`The ZIP archive contains duplicate filename "${filename}".`);
+    }
+    usedFilenames.add(filenameKey);
+
+    const photoDetails = parseImportedPhotoName(filename);
+    if (localHeaderOffset + 30 > centralDirectoryOffset) {
+      throw new Error("The ZIP archive contains a damaged photo entry.");
+    }
+    const localHeader = new Uint8Array(
+      await file.slice(localHeaderOffset, localHeaderOffset + 30).arrayBuffer(),
+    );
+    const localView = new DataView(localHeader.buffer);
+    if (localView.getUint32(0, true) !== 0x04034b50 ||
+        localView.getUint16(6, true) !== flags ||
+        localView.getUint16(8, true) !== compressionMethod ||
+        localView.getUint32(14, true) !== crc ||
+        localView.getUint32(18, true) !== compressedSize ||
+        localView.getUint32(22, true) !== uncompressedSize) {
+      throw new Error(`The ZIP archive contains a damaged photo entry "${filename}".`);
+    }
+    const localFilenameLength = localView.getUint16(26, true);
+    const localExtraLength = localView.getUint16(28, true);
+    if (localFilenameLength !== filenameLength) {
+      throw new Error(`The ZIP archive contains a damaged photo entry "${filename}".`);
+    }
+    const dataOffset = localHeaderOffset + 30 + localFilenameLength + localExtraLength;
+    const dataEnd = dataOffset + uncompressedSize;
+    if (dataEnd > centralDirectoryOffset) {
+      throw new Error(`The ZIP archive contains a damaged photo entry "${filename}".`);
+    }
+    const localFilenameBytes = new Uint8Array(
+      await file.slice(localHeaderOffset + 30, localHeaderOffset + 30 + localFilenameLength)
+        .arrayBuffer(),
+    );
+    if (!localFilenameBytes.every((byte, index) => byte === filenameBytes[index])) {
+      throw new Error(`The ZIP archive contains a damaged photo entry "${filename}".`);
+    }
+
+    const blob = file.slice(dataOffset, dataEnd, photoDetails.mimeType);
+    if (await calculateCrc32(blob) !== crc) {
+      throw new Error(`The ZIP archive contains a damaged photo "${filename}".`);
+    }
+    entries.push({
+      ...photoDetails,
+      blob,
+      createdAt: zipEntryDateTime(modifiedDate, modifiedTime),
+    });
+    entryRanges.push({ start: localHeaderOffset, end: dataEnd });
+    centralOffset = centralEntryEnd;
+  }
+
+  if (centralOffset !== centralBytes.length) {
+    throw new Error("The ZIP archive has unexpected data in its file directory.");
+  }
+  entryRanges.sort((first, second) => first.start - second.start);
+  let expectedOffset = 0;
+  for (const range of entryRanges) {
+    if (range.start !== expectedOffset || range.end < range.start) {
+      throw new Error("The ZIP archive contains unexpected or overlapping data.");
+    }
+    expectedOffset = range.end;
+  }
+  if (expectedOffset !== centralDirectoryOffset) {
+    throw new Error("The ZIP archive contains unexpected data before its file directory.");
+  }
+  return entries;
+}
+
+function createImportedRecords(siteName, importedPhotos) {
+  const site = {
+    id: createId(),
+    type: "site",
+    name: siteName,
+    parentId: null,
+  };
+  const folderRecords = [site];
+  const photoRecords = [];
+  const buildingsByName = new Map();
+  const spacesByName = new Map();
+  const indexesBySpace = new Map();
+
+  for (const photo of importedPhotos) {
+    const buildingKey = photo.buildingName.toLocaleLowerCase();
+    let building = buildingsByName.get(buildingKey);
+    if (building && building.name !== photo.buildingName) {
+      throw new Error("The ZIP archive has Building names that differ only by letter case.");
+    }
+    if (!building) {
+      building = {
+        id: createId(),
+        type: "building",
+        name: photo.buildingName,
+        parentId: site.id,
+      };
+      buildingsByName.set(buildingKey, building);
+      folderRecords.push(building);
+    }
+
+    const spaceKey = `${building.id}\u0000${photo.spaceName.toLocaleLowerCase()}`;
+    let space = spacesByName.get(spaceKey);
+    if (space && space.name !== photo.spaceName) {
+      throw new Error("The ZIP archive has Space names that differ only by letter case.");
+    }
+    if (!space) {
+      space = {
+        id: createId(),
+        type: "space",
+        name: photo.spaceName,
+        parentId: building.id,
+        nextPhotoIndex: 1,
+      };
+      spacesByName.set(spaceKey, space);
+      indexesBySpace.set(space.id, new Set());
+      folderRecords.push(space);
+    }
+
+    const indexes = indexesBySpace.get(space.id);
+    if (indexes.has(photo.index)) {
+      throw new Error(`The ZIP archive repeats photo number ${photo.index} in "${space.name}".`);
+    }
+    indexes.add(photo.index);
+    space.nextPhotoIndex = Math.max(space.nextPhotoIndex, photo.index + 1);
+    photoRecords.push({
+      id: createId(),
+      blob: photo.blob,
+      spaceId: space.id,
+      name: formatPhotoName(building.name, space.name, photo.index),
+      createdAt: photo.createdAt,
+    });
+  }
+  return { site, folderRecords, photoRecords };
+}
+
+async function saveImportedRecords(records) {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction([FOLDER_STORE, PHOTO_STORE], "readwrite");
+    const folderStore = transaction.objectStore(FOLDER_STORE);
+    const photoStore = transaction.objectStore(PHOTO_STORE);
+    for (const folder of records.folderRecords) folderStore.add(folder);
+    for (const photo of records.photoRecords) photoStore.add(photo);
+    transaction.oncomplete = resolve;
+    transaction.onabort = () => reject(
+      transaction.error ?? new Error("Importing the Site photos was aborted."),
+    );
+    transaction.onerror = () => reject(
+      transaction.error ?? new Error("Could not save the imported photos."),
+    );
+  });
+}
+
+async function importSiteArchive(file) {
+  if (siteImportInProgress) return;
+  siteImportInProgress = true;
+  renderLocations();
+  try {
+    if (!file.name.toLocaleLowerCase().endsWith(".zip")) {
+      throw new Error("Choose a ZIP archive exported by Field Frame.");
+    }
+    const siteName = file.name.slice(0, -4).trim();
+    if (!siteName) throw new Error("The ZIP filename must include a Site name.");
+    if (siteName.length > 80) throw new Error("Site names must be 80 characters or fewer.");
+    validateLocationName(siteName);
+    if (folders.some((folder) =>
+      folder.type === "site" &&
+      folder.name.toLocaleLowerCase() === siteName.toLocaleLowerCase(),
+    )) {
+      throw new Error(`A Site named "${siteName}" already exists.`);
+    }
+
+    const importedPhotos = await parsePhotoArchive(file);
+    const records = createImportedRecords(siteName, importedPhotos);
+    await saveImportedRecords(records);
+    folders.push(...records.folderRecords);
+    selectedSiteId = records.site.id;
+    selectedBuildingId = "";
+    selectedSpaceId = "";
+    saveSelection();
+    const refreshed = await refreshView();
+    const photoCountLabel = records.photoRecords.length === 1 ? "photo" : "photos";
+    showToast(refreshed
+      ? `${records.photoRecords.length} ${photoCountLabel} imported into ${siteName}.`
+      : `Photos imported into ${siteName}, but the gallery could not refresh.`);
+  } catch (error) {
+    showToast(error.message === INVALID_LOCATION_NAME_MESSAGE
+      ? error.message
+      : `Could not import Site photos: ${error.message || "the ZIP archive is invalid."}`);
+  } finally {
+    siteImportInProgress = false;
     renderLocations();
   }
 }
@@ -650,6 +1026,7 @@ async function addFolder(type, name, parentId) {
   const normalizedName = name.trim();
   if (!normalizedName) throw new Error("Enter a name.");
   if (normalizedName.length > 80) throw new Error("Names must be 80 characters or fewer.");
+  validateLocationName(normalizedName);
   const duplicate = folders.some((folder) =>
     folder.type === type &&
     folder.parentId === parentId &&
@@ -678,6 +1055,7 @@ async function renameFolder(folderId, type, name) {
   const normalizedName = name.trim();
   if (!normalizedName) throw new Error("Enter a name.");
   if (normalizedName.length > 80) throw new Error("Names must be 80 characters or fewer.");
+  validateLocationName(normalizedName);
   const duplicate = folders.some((item) =>
     item.id !== folderId &&
     item.type === type &&
@@ -863,7 +1241,12 @@ function renderLocations() {
   document.querySelector("#manage-building-button").disabled = cameraOpen || !selectedBuildingId;
   document.querySelector("#manage-space-button").disabled = cameraOpen || !selectedSpaceId;
   openCameraButton.disabled = cameraOpen || !selectedSpaceId;
-  exportSiteButton.disabled = cameraOpen || !selectedSiteId || siteExportInProgress;
+  importSiteButton.disabled = cameraOpen || siteImportInProgress || siteExportInProgress;
+  importSiteButton.textContent = siteImportInProgress
+    ? "Importing ZIP..."
+    : "Import Site Photos";
+  exportSiteButton.disabled = cameraOpen || !selectedSiteId ||
+    siteExportInProgress || siteImportInProgress;
   exportSiteButton.textContent = siteExportInProgress
     ? "Preparing ZIP..."
     : "Export Site Photos";
@@ -1332,6 +1715,12 @@ document.querySelector("#add-space-button").addEventListener("click", () => open
 document.querySelector("#manage-site-button").addEventListener("click", () => openManageDialog("site"));
 document.querySelector("#manage-building-button").addEventListener("click", () => openManageDialog("building"));
 document.querySelector("#manage-space-button").addEventListener("click", () => openManageDialog("space"));
+importSiteButton.addEventListener("click", () => importSiteFile.click());
+importSiteFile.addEventListener("change", () => {
+  const file = importSiteFile.files?.[0];
+  importSiteFile.value = "";
+  if (file) importSiteArchive(file);
+});
 exportSiteButton.addEventListener("click", exportSelectedSite);
 folderForm.addEventListener("submit", createFolderFromDialog);
 document.querySelector("#cancel-folder-button").addEventListener("click", () => folderDialog.close());

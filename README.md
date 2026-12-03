@@ -45,6 +45,20 @@ device.
   if the share dialog cannot be opened, downloads the ZIP to the device.
   Canceling the share dialog does not start a download.
 
+### Import a Site
+
+- Choose **Import Site Photos** and select a ZIP archive from the device.
+- Imports Field Frame ZIP exports with photos stored at the archive root.
+- Creates a Site from the ZIP filename, then creates Buildings and Spaces from
+  photo names in the `Building-Space-0001.jpg` format.
+- Restores each photo to its matching Space and preserves the photo sequence
+  and archive timestamp.
+- The import is validated before saving and written as one transaction, so an
+  invalid archive does not create a partial Site.
+
+Site, Building, and Space names may contain letters, numbers, spaces, and
+underscores. The underscore is the only permitted special character.
+
 ### PWA and offline support
 
 - Can be installed from a supported browser.
@@ -88,6 +102,7 @@ HTTPS URL in a mobile browser.
 6. Capture one or more photos.
 7. Select a photo in the log to view, move, or delete it.
 8. Select a Site and choose **Export Site Photos** to export its photos.
+9. Choose **Import Site Photos** to restore a previously exported Site ZIP.
 
 Close the camera with the close control when the capture session is finished.
 The app does not connect to a server or share captured photos automatically.

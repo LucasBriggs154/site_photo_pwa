@@ -16,9 +16,15 @@
         <section class="location-section" aria-labelledby="location-title">
           <div class="section-heading location-heading">
             <h1 id="location-title">Photo location</h1>
-            <button class="button button-secondary" id="export-site-button" type="button" disabled>
-              Export Site Photos
-            </button>
+            <div class="location-actions">
+              <button class="button button-secondary" id="import-site-button" type="button">
+                Import Site Photos
+              </button>
+              <input id="import-site-file" type="file" accept=".zip,application/zip" hidden>
+              <button class="button button-secondary" id="export-site-button" type="button" disabled>
+                Export Site Photos
+              </button>
+            </div>
           </div>
           <div class="location-grid">
             <div class="location-field">
