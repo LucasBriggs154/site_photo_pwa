@@ -577,7 +577,6 @@ function captureFrame() {
     try {
       if (!blob) throw new Error("The browser could not create an image from this frame.");
       await savePhoto(blob, destinationSpaceId);
-      closeCamera();
       const refreshed = await refreshGallery();
       showToast(refreshed ? "Photo saved in this Space." : "Photo saved, but the gallery could not refresh.");
     } catch (error) {
