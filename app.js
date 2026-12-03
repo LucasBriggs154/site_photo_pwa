@@ -19,6 +19,7 @@ const locationStatus = document.querySelector("#location-status");
 const siteSelect = document.querySelector("#site-select");
 const buildingSelect = document.querySelector("#building-select");
 const spaceSelect = document.querySelector("#space-select");
+const exportSiteButton = document.querySelector("#export-site-button");
 const folderDialog = document.querySelector("#folder-dialog");
 const folderForm = document.querySelector("#folder-form");
 const folderNameInput = document.querySelector("#folder-name-input");
@@ -70,7 +71,19 @@ let selectedSpaceId = "";
 let folders = [];
 let toastTimeout;
 let didMigrateLegacyPhotos = false;
+let siteExportInProgress = false;
 const objectUrls = new Set();
+const crc32Table = (() => {
+  const table = new Uint32Array(256);
+  for (let index = 0; index < table.length; index += 1) {
+    let value = index;
+    for (let bit = 0; bit < 8; bit += 1) {
+      value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+    }
+    table[index] = value >>> 0;
+  }
+  return table;
+})();
 const folderTypes = {
   site: { label: "Site", parentType: null },
   building: { label: "Building", parentType: "site" },
@@ -218,6 +231,222 @@ function listPhotosInSpace(spaceId) {
   return transact([PHOTO_STORE], "readonly", (stores) =>
     stores[PHOTO_STORE].index("bySpace").getAll(IDBKeyRange.only(spaceId)),
   );
+}
+
+function safeExportBaseName(value) {
+  return value
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
+    .replace(/^[. ]+|[. ]+$/g, "")
+    .trim() || "Site";
+}
+
+function exportPhotoFilename(photo, usedNames) {
+  const extensions = {
+    "image/gif": ".gif",
+    "image/heic": ".heic",
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+  };
+  const baseName = (typeof photo.name === "string" && photo.name.trim()
+    ? photo.name
+    : "photo")
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
+    .replace(/^[. ]+|[. ]+$/g, "")
+    .trim() || "photo";
+  const extension = extensions[photo.blob.type.toLowerCase()] || ".bin";
+  const filename = /\.[a-z0-9]{1,8}$/i.test(baseName)
+    ? baseName
+    : `${baseName}${extension}`;
+  let uniqueFilename = filename;
+  let duplicateIndex = 2;
+  while (usedNames.has(uniqueFilename.toLocaleLowerCase())) {
+    const dotIndex = filename.lastIndexOf(".");
+    uniqueFilename = `${filename.slice(0, dotIndex)} (${duplicateIndex})${filename.slice(dotIndex)}`;
+    duplicateIndex += 1;
+  }
+  usedNames.add(uniqueFilename.toLocaleLowerCase());
+  return uniqueFilename;
+}
+
+async function calculateCrc32(blob) {
+  let crc = 0xffffffff;
+  const chunkSize = 1024 * 1024;
+  for (let offset = 0; offset < blob.size; offset += chunkSize) {
+    const bytes = new Uint8Array(
+      await blob.slice(offset, offset + chunkSize).arrayBuffer(),
+    );
+    for (const byte of bytes) {
+      crc = crc32Table[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function zipDateTime(value) {
+  const parsedDate = new Date(value);
+  const date = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+  const year = Math.max(1980, Math.min(2107, date.getFullYear()));
+  return {
+    time: (date.getHours() << 11) |
+      (date.getMinutes() << 5) |
+      Math.floor(date.getSeconds() / 2),
+    date: ((year - 1980) << 9) |
+      ((date.getMonth() + 1) << 5) |
+      date.getDate(),
+  };
+}
+
+async function createZipArchive(photos) {
+  const encoder = new TextEncoder();
+  const fileParts = [];
+  const centralDirectory = [];
+  const usedNames = new Set();
+  let localOffset = 0;
+
+  for (const photo of photos) {
+    if (!(photo.blob instanceof Blob)) {
+      throw new Error(`"${photo.name || "A photo"}" does not contain valid image data.`);
+    }
+    if (photo.blob.size > 0xffffffff) {
+      throw new Error("A photo is too large to include in a ZIP archive.");
+    }
+    const filenameBytes = encoder.encode(exportPhotoFilename(photo, usedNames));
+    if (filenameBytes.length > 0xffff) {
+      throw new Error("A photo name is too long to include in a ZIP archive.");
+    }
+    const { date, time } = zipDateTime(photo.createdAt);
+    const crc = await calculateCrc32(photo.blob);
+    const size = photo.blob.size;
+    const localHeader = new Uint8Array(30 + filenameBytes.length);
+    const localView = new DataView(localHeader.buffer);
+    localView.setUint32(0, 0x04034b50, true);
+    localView.setUint16(4, 20, true);
+    localView.setUint16(6, 0x0800, true);
+    localView.setUint16(8, 0, true);
+    localView.setUint16(10, time, true);
+    localView.setUint16(12, date, true);
+    localView.setUint32(14, crc, true);
+    localView.setUint32(18, size, true);
+    localView.setUint32(22, size, true);
+    localView.setUint16(26, filenameBytes.length, true);
+    localHeader.set(filenameBytes, 30);
+
+    const centralHeader = new Uint8Array(46 + filenameBytes.length);
+    const centralView = new DataView(centralHeader.buffer);
+    centralView.setUint32(0, 0x02014b50, true);
+    centralView.setUint16(4, 20, true);
+    centralView.setUint16(6, 20, true);
+    centralView.setUint16(8, 0x0800, true);
+    centralView.setUint16(10, 0, true);
+    centralView.setUint16(12, time, true);
+    centralView.setUint16(14, date, true);
+    centralView.setUint32(16, crc, true);
+    centralView.setUint32(20, size, true);
+    centralView.setUint32(24, size, true);
+    centralView.setUint16(28, filenameBytes.length, true);
+    centralView.setUint32(42, localOffset, true);
+    centralHeader.set(filenameBytes, 46);
+
+    fileParts.push(localHeader, photo.blob);
+    centralDirectory.push(centralHeader);
+    localOffset += localHeader.length + size;
+    if (localOffset > 0xffffffff || localOffset > Number.MAX_SAFE_INTEGER) {
+      throw new Error("This Site's photos are too large for a ZIP archive.");
+    }
+  }
+
+  if (centralDirectory.length > 0xffff) {
+    throw new Error("This Site has too many photos for a ZIP archive.");
+  }
+  const centralDirectorySize = centralDirectory.reduce(
+    (total, header) => total + header.length,
+    0,
+  );
+  if (localOffset + centralDirectorySize + 22 > 0xffffffff) {
+    throw new Error("This Site's photos are too large for a ZIP archive.");
+  }
+  const endRecord = new Uint8Array(22);
+  const endView = new DataView(endRecord.buffer);
+  endView.setUint32(0, 0x06054b50, true);
+  endView.setUint16(8, centralDirectory.length, true);
+  endView.setUint16(10, centralDirectory.length, true);
+  endView.setUint32(12, centralDirectorySize, true);
+  endView.setUint32(16, localOffset, true);
+
+  return new Blob([...fileParts, ...centralDirectory, endRecord], {
+    type: "application/zip",
+  });
+}
+
+function downloadExport(file) {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = file.name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+async function shareOrDownloadExport(file, siteName) {
+  if (typeof navigator.share === "function" &&
+      (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+    try {
+      await navigator.share({
+        files: [file],
+        title: `${siteName} photo export`,
+      });
+      showToast(`Shared ${file.name}.`);
+      return;
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+      downloadExport(file);
+      showToast(`Could not open the share dialog; downloaded ${file.name} instead.`);
+      return;
+    }
+  }
+  downloadExport(file);
+  showToast(`Downloaded ${file.name}.`);
+}
+
+async function exportSelectedSite() {
+  if (siteExportInProgress) return;
+  const site = folderById(selectedSiteId);
+  if (!site || site.type !== "site") {
+    showToast("Choose a Site before exporting photos.");
+    return;
+  }
+  siteExportInProgress = true;
+  renderLocations();
+  try {
+    const spaceIds = folderTree(site)
+      .filter((folder) => folder.type === "space")
+      .map((space) => space.id);
+    const photos = (await Promise.all(spaceIds.map(listPhotosInSpace)))
+      .flat()
+      .sort((first, second) =>
+        first.name.localeCompare(second.name) ||
+        first.createdAt.localeCompare(second.createdAt),
+      );
+    if (photos.length === 0) {
+      showToast(`There are no photos to export from ${site.name}.`);
+      return;
+    }
+    const archive = await createZipArchive(photos);
+    const filename = `${safeExportBaseName(site.name)}.zip`;
+    const file = new File([archive], filename, {
+      lastModified: Date.now(),
+      type: "application/zip",
+    });
+    await shareOrDownloadExport(file, site.name);
+  } catch (error) {
+    showToast(`Could not export Site photos: ${error.message || "photo storage is unavailable."}`);
+  } finally {
+    siteExportInProgress = false;
+    renderLocations();
+  }
 }
 
 async function savePhoto(blob, spaceId) {
@@ -634,6 +863,10 @@ function renderLocations() {
   document.querySelector("#manage-building-button").disabled = cameraOpen || !selectedBuildingId;
   document.querySelector("#manage-space-button").disabled = cameraOpen || !selectedSpaceId;
   openCameraButton.disabled = cameraOpen || !selectedSpaceId;
+  exportSiteButton.disabled = cameraOpen || !selectedSiteId || siteExportInProgress;
+  exportSiteButton.textContent = siteExportInProgress
+    ? "Preparing ZIP..."
+    : "Export Site Photos";
 
   const path = folderPath(selectedSpaceId);
   locationStatus.textContent = path.length === 3
@@ -1099,6 +1332,7 @@ document.querySelector("#add-space-button").addEventListener("click", () => open
 document.querySelector("#manage-site-button").addEventListener("click", () => openManageDialog("site"));
 document.querySelector("#manage-building-button").addEventListener("click", () => openManageDialog("building"));
 document.querySelector("#manage-space-button").addEventListener("click", () => openManageDialog("space"));
+exportSiteButton.addEventListener("click", exportSelectedSite);
 folderForm.addEventListener("submit", createFolderFromDialog);
 document.querySelector("#cancel-folder-button").addEventListener("click", () => folderDialog.close());
 renameForm.addEventListener("submit", renameFolderFromDialog);

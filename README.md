@@ -33,6 +33,18 @@ device.
   Space.
 - Delete individual photos or confirm deletion of an entire location tree.
 
+### Export a Site
+
+- Select a Site and choose **Export Site Photos**.
+- Exports every photo in every Building and Space in that Site; photos from
+  other Sites are excluded.
+- Places all exported photos together at the root of one ZIP archive, without
+  nested folders. Photo names are preserved and receive an appropriate file
+  extension; the ZIP is named after the Site.
+- Opens the system share dialog when file sharing is supported. Otherwise, or
+  if the share dialog cannot be opened, downloads the ZIP to the device.
+  Canceling the share dialog does not start a download.
+
 ### PWA and offline support
 
 - Can be installed from a supported browser.
@@ -75,6 +87,7 @@ HTTPS URL in a mobile browser.
 5. Open the camera and grant permission when requested.
 6. Capture one or more photos.
 7. Select a photo in the log to view, move, or delete it.
+8. Select a Site and choose **Export Site Photos** to export its photos.
 
 Close the camera with the close control when the capture session is finished.
 The app does not connect to a server or share captured photos automatically.
@@ -87,12 +100,15 @@ The current location selection is stored in `localStorage`.
 Important limitations:
 
 - Photos do not upload to a server.
+- Export is user-initiated through the device share dialog or a ZIP download;
+  the app does not connect to Google Drive, SharePoint, or another storage
+  service itself.
 - Photos are not added to the device camera roll.
 - Clearing browser data or private-browsing storage can remove saved photos.
 - Switching browsers, devices, origins, or HTTPS hosts may make existing data
   unavailable.
 - Storage can be affected by browser storage limits or device storage pressure.
-- The app has no backup, sync, authentication, or export feature.
+- The app has no automatic backup, sync, or authentication.
 
 The app migrates photos from older database versions into an
 `Unsorted → Unsorted → Unsorted` location. That temporary location is not shown
