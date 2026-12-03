@@ -807,8 +807,14 @@ async function importSiteArchive(file) {
     await saveImportedRecords(records);
     folders.push(...records.folderRecords);
     selectedSiteId = records.site.id;
-    selectedBuildingId = "";
-    selectedSpaceId = "";
+    const firstBuilding = records.folderRecords
+      .filter((folder) => folder.type === "building" && folder.parentId === selectedSiteId)
+      .sort(compareFolderNames)[0];
+    const firstSpace = firstBuilding && records.folderRecords
+      .filter((folder) => folder.type === "space" && folder.parentId === firstBuilding.id)
+      .sort(compareFolderNames)[0];
+    selectedBuildingId = firstBuilding?.id || "";
+    selectedSpaceId = firstSpace?.id || "";
     saveSelection();
     const refreshed = await refreshView();
     const photoCountLabel = records.photoRecords.length === 1 ? "photo" : "photos";
@@ -1193,14 +1199,16 @@ function folderPath(spaceId) {
   return space && building && site ? [site.name, building.name, space.name] : [];
 }
 
+function compareFolderNames(first, second) {
+  return first.name.localeCompare(second.name, undefined, { sensitivity: "base" });
+}
+
 function appendOptions(select, placeholder, options, selectedId) {
   const placeholderOption = document.createElement("option");
   placeholderOption.value = "";
   placeholderOption.textContent = placeholder;
   select.replaceChildren(placeholderOption);
-  for (const folder of options.sort((first, second) =>
-    first.name.localeCompare(second.name, undefined, { sensitivity: "base" }),
-  )) {
+  for (const folder of options.sort(compareFolderNames)) {
     const option = document.createElement("option");
     option.value = folder.id;
     option.textContent = folder.name;
