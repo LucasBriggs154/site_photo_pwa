@@ -17,6 +17,7 @@ current device.
 ### Capture photos
 
 - Opens the rear-facing camera where the browser and device support it.
+- Shows a flash toggle when the active camera supports torch control.
 - Requires a complete Site, Building, and Space selection before capture.
 - Keeps the camera open so multiple photos can be captured in one session.
 - Saves photos as JPEG images in IndexedDB.

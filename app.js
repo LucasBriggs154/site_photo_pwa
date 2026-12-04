@@ -8,6 +8,7 @@ const FOLDER_STORE = "folders";
 const video = document.querySelector("#camera-video");
 const cameraStage = document.querySelector("#camera-stage");
 const cameraControls = document.querySelector("#camera-controls");
+const cameraFlashButton = document.querySelector("#camera-flash-button");
 const openCameraButton = document.querySelector("#open-camera-button");
 const captureButton = document.querySelector("#capture-button");
 const cameraError = document.querySelector("#camera-error");
@@ -1416,6 +1417,10 @@ function closeCamera() {
     for (const track of cameraStream.getTracks()) track.stop();
     cameraStream = undefined;
   }
+  cameraFlashButton.hidden = true;
+  cameraFlashButton.disabled = false;
+  cameraFlashButton.setAttribute("aria-pressed", "false");
+  cameraFlashButton.textContent = "Flash off";
   video.srcObject = null;
   video.hidden = true;
   cameraStage.hidden = true;
@@ -1427,6 +1432,26 @@ function closeCamera() {
 function showCameraError(message) {
   cameraError.textContent = message;
   cameraError.hidden = false;
+}
+
+async function toggleCameraFlash() {
+  const track = cameraStream?.getVideoTracks()[0];
+  if (!track || cameraFlashButton.hidden || cameraFlashButton.disabled) return;
+
+  const enabled = cameraFlashButton.getAttribute("aria-pressed") !== "true";
+  cameraFlashButton.disabled = true;
+  cameraError.hidden = true;
+  try {
+    await track.applyConstraints({ advanced: [{ torch: enabled }] });
+    cameraFlashButton.setAttribute("aria-pressed", String(enabled));
+    cameraFlashButton.textContent = enabled ? "Flash on" : "Flash off";
+  } catch (error) {
+    showCameraError(`Could not turn the camera flash ${enabled ? "on" : "off"}: ${error.message || "the device could not apply this setting."}`);
+  } finally {
+    if (cameraStream?.getVideoTracks().includes(track)) {
+      cameraFlashButton.disabled = false;
+    }
+  }
 }
 
 function showToast(message) {
@@ -1458,6 +1483,12 @@ async function startCamera() {
       video: { facingMode: { ideal: "environment" } },
     });
     cameraStarting = false;
+    const videoTrack = cameraStream.getVideoTracks()[0];
+    const capabilities = videoTrack?.getCapabilities?.();
+    cameraFlashButton.hidden = !(
+      capabilities?.torch === true &&
+      typeof videoTrack.applyConstraints === "function"
+    );
     video.srcObject = cameraStream;
     await video.play();
     video.hidden = false;
@@ -1766,6 +1797,7 @@ document.querySelector("#cancel-delete-button").addEventListener("click", () => 
 confirmDeleteButton.addEventListener("click", confirmFolderDeletion);
 openCameraButton.addEventListener("click", startCamera);
 document.querySelector("#close-camera-button").addEventListener("click", closeCamera);
+cameraFlashButton.addEventListener("click", toggleCameraFlash);
 captureButton.addEventListener("click", captureFrame);
 closePhotoButton.addEventListener("click", () => photoDialog.close());
 photoDialog.addEventListener("close", () => {
