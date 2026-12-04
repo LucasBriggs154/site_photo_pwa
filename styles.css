@@ -145,6 +145,10 @@ main { padding-top: 28px; }
   .location-control select { min-height: 46px; }
   .add-location-button { min-height: 46px; min-width: 58px; }
   .camera-stage { height: min(62vh, 480px); min-height: 240px; }
+  .manage-dialog { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 16px); margin: 0 auto; max-height: calc(100vh - env(safe-area-inset-top, 0px) - 32px); overflow-y: auto; }
+  @supports (height: 100dvh) {
+    .manage-dialog { max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 32px); }
+  }
   .library-section { margin-top: 28px; }
   .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
   .section-heading h1, .section-heading h2 { font-size: 26px; }
