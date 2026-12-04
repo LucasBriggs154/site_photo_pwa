@@ -9,6 +9,9 @@ const video = document.querySelector("#camera-video");
 const cameraStage = document.querySelector("#camera-stage");
 const cameraControls = document.querySelector("#camera-controls");
 const cameraFlashButton = document.querySelector("#camera-flash-button");
+const cameraZoom = document.querySelector("#camera-zoom");
+const cameraZoomSlider = document.querySelector("#camera-zoom-slider");
+const cameraZoomValue = document.querySelector("#camera-zoom-value");
 const openCameraButton = document.querySelector("#open-camera-button");
 const captureButton = document.querySelector("#capture-button");
 const cameraError = document.querySelector("#camera-error");
@@ -61,6 +64,7 @@ const toast = document.querySelector("#toast");
 let databasePromise;
 let cameraStream;
 let cameraStarting = false;
+let cameraZoomTimeout;
 let activePhotoId;
 let activePhotoSpaceId;
 let moveSiteId = "";
@@ -1413,6 +1417,8 @@ function releasePhotoDialogUrl() {
 }
 
 function closeCamera() {
+  clearTimeout(cameraZoomTimeout);
+  cameraZoomTimeout = undefined;
   if (cameraStream) {
     for (const track of cameraStream.getTracks()) track.stop();
     cameraStream = undefined;
@@ -1421,6 +1427,7 @@ function closeCamera() {
   cameraFlashButton.disabled = false;
   cameraFlashButton.setAttribute("aria-pressed", "false");
   cameraFlashButton.textContent = "Flash off";
+  cameraZoom.hidden = true;
   video.srcObject = null;
   video.hidden = true;
   cameraStage.hidden = true;
@@ -1454,6 +1461,42 @@ async function toggleCameraFlash() {
   }
 }
 
+function updateCameraZoomValue() {
+  const zoom = Number(cameraZoomSlider.value);
+  const formattedZoom = `${Number(zoom.toFixed(2))}×`;
+  cameraZoomValue.textContent = formattedZoom;
+  cameraZoomSlider.setAttribute("aria-valuetext", formattedZoom);
+}
+
+async function applyCameraZoom() {
+  const track = cameraStream?.getVideoTracks()[0];
+  if (!track || cameraZoom.hidden) return;
+
+  try {
+    await track.applyConstraints({
+      advanced: [{ zoom: Number(cameraZoomSlider.value) }],
+    });
+  } catch (error) {
+    if (cameraStream?.getVideoTracks().includes(track)) {
+      const actualZoom = track.getSettings?.().zoom;
+      if (Number.isFinite(actualZoom)) {
+        cameraZoomSlider.value = String(actualZoom);
+        updateCameraZoomValue();
+      }
+      showCameraError(`Could not adjust camera zoom: ${error.message || "the device could not apply this setting."}`);
+    }
+  }
+}
+
+function scheduleCameraZoom() {
+  updateCameraZoomValue();
+  clearTimeout(cameraZoomTimeout);
+  cameraZoomTimeout = setTimeout(() => {
+    cameraZoomTimeout = undefined;
+    void applyCameraZoom();
+  }, 80);
+}
+
 function showToast(message) {
   toast.textContent = message;
   toast.classList.add("visible");
@@ -1485,10 +1528,35 @@ async function startCamera() {
     cameraStarting = false;
     const videoTrack = cameraStream.getVideoTracks()[0];
     const capabilities = videoTrack?.getCapabilities?.();
+    const zoom = capabilities?.zoom;
     cameraFlashButton.hidden = !(
       capabilities?.torch === true &&
       typeof videoTrack.applyConstraints === "function"
     );
+    if (
+      zoom &&
+      Number.isFinite(zoom.min) &&
+      Number.isFinite(zoom.max) &&
+      zoom.max > zoom.min &&
+      typeof videoTrack.applyConstraints === "function"
+    ) {
+      const settings = videoTrack.getSettings?.();
+      const step = Number.isFinite(zoom.step) && zoom.step > 0
+        ? zoom.step
+        : (zoom.max - zoom.min) / 100;
+      cameraZoomSlider.min = String(zoom.min);
+      cameraZoomSlider.max = String(zoom.max);
+      cameraZoomSlider.step = String(step);
+      cameraZoomSlider.value = String(
+        Number.isFinite(settings?.zoom)
+          ? Math.min(zoom.max, Math.max(zoom.min, settings.zoom))
+          : zoom.min,
+      );
+      updateCameraZoomValue();
+      cameraZoom.hidden = false;
+    } else {
+      cameraZoom.hidden = true;
+    }
     video.srcObject = cameraStream;
     await video.play();
     video.hidden = false;
@@ -1798,6 +1866,7 @@ confirmDeleteButton.addEventListener("click", confirmFolderDeletion);
 openCameraButton.addEventListener("click", startCamera);
 document.querySelector("#close-camera-button").addEventListener("click", closeCamera);
 cameraFlashButton.addEventListener("click", toggleCameraFlash);
+cameraZoomSlider.addEventListener("input", scheduleCameraZoom);
 captureButton.addEventListener("click", captureFrame);
 closePhotoButton.addEventListener("click", () => photoDialog.close());
 photoDialog.addEventListener("close", () => {

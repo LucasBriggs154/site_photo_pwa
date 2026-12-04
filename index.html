@@ -78,6 +78,11 @@
           <div class="camera-stage" id="camera-stage" hidden>
             <video id="camera-video" autoplay playsinline muted hidden></video>
             <button class="camera-flash" id="camera-flash-button" type="button" aria-pressed="false" hidden>Flash off</button>
+            <div class="camera-zoom" id="camera-zoom" hidden>
+              <label class="visually-hidden" for="camera-zoom-slider">Camera zoom</label>
+              <input id="camera-zoom-slider" type="range" min="1" max="1" step="0.1" value="1" aria-valuetext="1×">
+              <output id="camera-zoom-value" for="camera-zoom-slider">1×</output>
+            </div>
             <div class="camera-controls" id="camera-controls" hidden>
               <button class="shutter" id="capture-button" type="button" aria-label="Take photo">
                 <span></span>
