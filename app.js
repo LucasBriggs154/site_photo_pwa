@@ -1554,18 +1554,11 @@ async function startCamera() {
       typeof videoTrack.applyConstraints === "function"
     ) {
       const settings = videoTrack.getSettings?.();
-      const step = Number.isFinite(zoom.step) && zoom.step > 0
-        ? zoom.step
-        : (zoom.max - zoom.min) / 100;
       cameraZoomSlider.min = String(zoom.min);
       cameraZoomSlider.max = String(zoom.max);
-      cameraZoomSlider.step = String(step);
-      cameraZoomOneButton.disabled =
-        1 < zoom.min || 1 > zoom.max ||
-        Math.abs((1 - zoom.min) / step - Math.round((1 - zoom.min) / step)) > 1e-6;
-      cameraZoomTwoButton.disabled =
-        2 < zoom.min || 2 > zoom.max ||
-        Math.abs((2 - zoom.min) / step - Math.round((2 - zoom.min) / step)) > 1e-6;
+      cameraZoomSlider.step = "any";
+      cameraZoomOneButton.disabled = 1 < zoom.min || 1 > zoom.max;
+      cameraZoomTwoButton.disabled = 2 < zoom.min || 2 > zoom.max;
       cameraZoomSlider.value = String(
         Number.isFinite(settings?.zoom)
           ? Math.min(zoom.max, Math.max(zoom.min, settings.zoom))
