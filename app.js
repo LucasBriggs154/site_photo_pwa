@@ -12,6 +12,8 @@ const cameraFlashButton = document.querySelector("#camera-flash-button");
 const cameraZoom = document.querySelector("#camera-zoom");
 const cameraZoomSlider = document.querySelector("#camera-zoom-slider");
 const cameraZoomValue = document.querySelector("#camera-zoom-value");
+const cameraZoomOneButton = document.querySelector("#camera-zoom-1x");
+const cameraZoomTwoButton = document.querySelector("#camera-zoom-2x");
 const openCameraButton = document.querySelector("#open-camera-button");
 const captureButton = document.querySelector("#capture-button");
 const cameraError = document.querySelector("#camera-error");
@@ -1428,6 +1430,8 @@ function closeCamera() {
   cameraFlashButton.setAttribute("aria-pressed", "false");
   cameraFlashButton.textContent = "Flash off";
   cameraZoom.hidden = true;
+  cameraZoomOneButton.setAttribute("aria-pressed", "false");
+  cameraZoomTwoButton.setAttribute("aria-pressed", "false");
   video.srcObject = null;
   video.hidden = true;
   cameraStage.hidden = true;
@@ -1466,6 +1470,8 @@ function updateCameraZoomValue() {
   const formattedZoom = `${Number(zoom.toFixed(2))}×`;
   cameraZoomValue.textContent = formattedZoom;
   cameraZoomSlider.setAttribute("aria-valuetext", formattedZoom);
+  cameraZoomOneButton.setAttribute("aria-pressed", String(Number(zoom.toFixed(2)) === 1));
+  cameraZoomTwoButton.setAttribute("aria-pressed", String(Number(zoom.toFixed(2)) === 2));
 }
 
 async function applyCameraZoom() {
@@ -1495,6 +1501,13 @@ function scheduleCameraZoom() {
     cameraZoomTimeout = undefined;
     void applyCameraZoom();
   }, 80);
+}
+
+function setCameraZoomPreset(zoom) {
+  const button = zoom === 1 ? cameraZoomOneButton : cameraZoomTwoButton;
+  if (cameraZoom.hidden || button.disabled) return;
+  cameraZoomSlider.value = String(zoom);
+  scheduleCameraZoom();
 }
 
 function showToast(message) {
@@ -1547,6 +1560,12 @@ async function startCamera() {
       cameraZoomSlider.min = String(zoom.min);
       cameraZoomSlider.max = String(zoom.max);
       cameraZoomSlider.step = String(step);
+      cameraZoomOneButton.disabled =
+        1 < zoom.min || 1 > zoom.max ||
+        Math.abs((1 - zoom.min) / step - Math.round((1 - zoom.min) / step)) > 1e-6;
+      cameraZoomTwoButton.disabled =
+        2 < zoom.min || 2 > zoom.max ||
+        Math.abs((2 - zoom.min) / step - Math.round((2 - zoom.min) / step)) > 1e-6;
       cameraZoomSlider.value = String(
         Number.isFinite(settings?.zoom)
           ? Math.min(zoom.max, Math.max(zoom.min, settings.zoom))
@@ -1867,6 +1886,8 @@ openCameraButton.addEventListener("click", startCamera);
 document.querySelector("#close-camera-button").addEventListener("click", closeCamera);
 cameraFlashButton.addEventListener("click", toggleCameraFlash);
 cameraZoomSlider.addEventListener("input", scheduleCameraZoom);
+cameraZoomOneButton.addEventListener("click", () => setCameraZoomPreset(1));
+cameraZoomTwoButton.addEventListener("click", () => setCameraZoomPreset(2));
 captureButton.addEventListener("click", captureFrame);
 closePhotoButton.addEventListener("click", () => photoDialog.close());
 photoDialog.addEventListener("close", () => {

@@ -18,7 +18,8 @@ current device.
 
 - Opens the rear-facing camera where the browser and device support it.
 - Shows a flash toggle when the active camera supports torch control.
-- Shows a vertical zoom slider when the active camera supports zoom control.
+- Shows a vertical zoom slider and 1×/2× presets when the active camera supports
+  zoom control.
 - Requires a complete Site, Building, and Space selection before capture.
 - Keeps the camera open so multiple photos can be captured in one session.
 - Saves photos as JPEG images in IndexedDB.
