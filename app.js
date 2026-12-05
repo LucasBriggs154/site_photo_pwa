@@ -9,6 +9,7 @@ const video = document.querySelector("#camera-video");
 const cameraStage = document.querySelector("#camera-stage");
 const cameraControls = document.querySelector("#camera-controls");
 const cameraFlashButton = document.querySelector("#camera-flash-button");
+const cameraTapAnywhereButton = document.querySelector("#camera-tap-anywhere-button");
 const cameraZoom = document.querySelector("#camera-zoom");
 const cameraZoomSlider = document.querySelector("#camera-zoom-slider");
 const cameraZoomValue = document.querySelector("#camera-zoom-value");
@@ -1435,6 +1436,8 @@ function closeCamera() {
   cameraFlashButton.disabled = false;
   cameraFlashButton.setAttribute("aria-pressed", "false");
   cameraFlashButton.textContent = "Flash off";
+  cameraTapAnywhereButton.hidden = true;
+  cameraTapAnywhereButton.setAttribute("aria-pressed", "false");
   cameraZoom.hidden = true;
   cameraZoomOneButton.setAttribute("aria-pressed", "false");
   cameraZoomTwoButton.setAttribute("aria-pressed", "false");
@@ -1568,6 +1571,7 @@ async function connectCameraStream(stream, requestedFacingMode) {
   video.hidden = false;
   closeCameraButton.hidden = false;
   cameraControls.hidden = false;
+  cameraTapAnywhereButton.hidden = false;
   openCameraButton.hidden = true;
 }
 
@@ -1703,6 +1707,23 @@ function captureFrame() {
       captureButton.disabled = false;
     }
   }, "image/jpeg", 0.92);
+}
+
+function handleCameraStageClick(event) {
+  if (
+    cameraTapAnywhereButton.getAttribute("aria-pressed") !== "true" ||
+    !cameraStream ||
+    !(event.target instanceof Element) ||
+    event.target.closest("button, input, select, textarea, a, .camera-zoom")
+  ) {
+    return;
+  }
+  captureFrame();
+}
+
+function toggleTapAnywhere() {
+  const enabled = cameraTapAnywhereButton.getAttribute("aria-pressed") !== "true";
+  cameraTapAnywhereButton.setAttribute("aria-pressed", String(enabled));
 }
 
 function openFolderDialog(type) {
@@ -1970,6 +1991,8 @@ openCameraButton.addEventListener("click", startCamera);
 closeCameraButton.addEventListener("click", closeCamera);
 cameraFlashButton.addEventListener("click", toggleCameraFlash);
 cameraFlipButton.addEventListener("click", flipCamera);
+cameraTapAnywhereButton.addEventListener("click", toggleTapAnywhere);
+cameraStage.addEventListener("click", handleCameraStageClick);
 cameraZoomSlider.addEventListener("input", scheduleCameraZoom);
 cameraZoomOneButton.addEventListener("click", () => setCameraZoomPreset(1));
 cameraZoomTwoButton.addEventListener("click", () => setCameraZoomPreset(2));

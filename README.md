@@ -21,6 +21,7 @@ current device.
 - Shows a flash toggle when the active camera supports torch control.
 - Shows a vertical zoom slider and 1×/2× presets when the active camera supports
   zoom control.
+- Offers a **Tap Anywhere** toggle to capture by tapping the camera preview.
 - Requires a complete Site, Building, and Space selection before capture.
 - Keeps the camera open so multiple photos can be captured in one session.
 - Uses the on-screen shutter; browsers cannot reliably map phone volume buttons
