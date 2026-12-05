@@ -1435,7 +1435,7 @@ function closeCamera() {
   cameraFlashButton.hidden = true;
   cameraFlashButton.disabled = false;
   cameraFlashButton.setAttribute("aria-pressed", "false");
-  cameraFlashButton.textContent = "Flash off";
+  cameraFlashButton.title = "Flash off";
   cameraTapAnywhereButton.hidden = true;
   cameraTapAnywhereButton.setAttribute("aria-pressed", "false");
   cameraZoom.hidden = true;
@@ -1468,7 +1468,7 @@ async function toggleCameraFlash() {
   try {
     await track.applyConstraints({ advanced: [{ torch: enabled }] });
     cameraFlashButton.setAttribute("aria-pressed", String(enabled));
-    cameraFlashButton.textContent = enabled ? "Flash on" : "Flash off";
+    cameraFlashButton.title = enabled ? "Flash on" : "Flash off";
   } catch (error) {
     showCameraError(`Could not turn the camera flash ${enabled ? "on" : "off"}: ${error.message || "the device could not apply this setting."}`);
   } finally {
@@ -1533,7 +1533,7 @@ function configureCameraControls(stream) {
   );
   cameraFlashButton.disabled = false;
   cameraFlashButton.setAttribute("aria-pressed", "false");
-  cameraFlashButton.textContent = "Flash off";
+  cameraFlashButton.title = "Flash off";
   if (
     zoom &&
     Number.isFinite(zoom.min) &&
