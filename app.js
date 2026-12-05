@@ -14,7 +14,9 @@ const cameraZoomSlider = document.querySelector("#camera-zoom-slider");
 const cameraZoomValue = document.querySelector("#camera-zoom-value");
 const cameraZoomOneButton = document.querySelector("#camera-zoom-1x");
 const cameraZoomTwoButton = document.querySelector("#camera-zoom-2x");
+const cameraFlipButton = document.querySelector("#camera-flip-button");
 const openCameraButton = document.querySelector("#open-camera-button");
+const closeCameraButton = document.querySelector("#close-camera-button");
 const captureButton = document.querySelector("#capture-button");
 const cameraError = document.querySelector("#camera-error");
 const storageError = document.querySelector("#storage-error");
@@ -66,6 +68,8 @@ const toast = document.querySelector("#toast");
 let databasePromise;
 let cameraStream;
 let cameraStarting = false;
+let cameraFacingMode = "environment";
+let cameraSwitching = false;
 let cameraZoomTimeout;
 let activePhotoId;
 let activePhotoSpaceId;
@@ -1419,6 +1423,8 @@ function releasePhotoDialogUrl() {
 }
 
 function closeCamera() {
+  cameraStarting = false;
+  cameraSwitching = false;
   clearTimeout(cameraZoomTimeout);
   cameraZoomTimeout = undefined;
   if (cameraStream) {
@@ -1432,6 +1438,10 @@ function closeCamera() {
   cameraZoom.hidden = true;
   cameraZoomOneButton.setAttribute("aria-pressed", "false");
   cameraZoomTwoButton.setAttribute("aria-pressed", "false");
+  cameraFlipButton.hidden = true;
+  cameraFlipButton.disabled = false;
+  cameraFacingMode = "environment";
+  closeCameraButton.hidden = true;
   video.srcObject = null;
   video.hidden = true;
   cameraStage.hidden = true;
@@ -1510,6 +1520,115 @@ function setCameraZoomPreset(zoom) {
   scheduleCameraZoom();
 }
 
+function configureCameraControls(stream) {
+  const videoTrack = stream.getVideoTracks()[0];
+  const capabilities = videoTrack?.getCapabilities?.();
+  const zoom = capabilities?.zoom;
+  cameraFlashButton.hidden = !(
+    capabilities?.torch === true &&
+    typeof videoTrack.applyConstraints === "function"
+  );
+  cameraFlashButton.disabled = false;
+  cameraFlashButton.setAttribute("aria-pressed", "false");
+  cameraFlashButton.textContent = "Flash off";
+  if (
+    zoom &&
+    Number.isFinite(zoom.min) &&
+    Number.isFinite(zoom.max) &&
+    zoom.max > zoom.min &&
+    typeof videoTrack.applyConstraints === "function"
+  ) {
+    const settings = videoTrack.getSettings?.();
+    cameraZoomSlider.min = String(zoom.min);
+    cameraZoomSlider.max = String(zoom.max);
+    cameraZoomSlider.step = "any";
+    cameraZoomOneButton.disabled = 1 < zoom.min || 1 > zoom.max;
+    cameraZoomTwoButton.disabled = 2 < zoom.min || 2 > zoom.max;
+    cameraZoomSlider.value = String(
+      Number.isFinite(settings?.zoom)
+        ? Math.min(zoom.max, Math.max(zoom.min, settings.zoom))
+        : zoom.min,
+    );
+    updateCameraZoomValue();
+    cameraZoom.hidden = false;
+  } else {
+    cameraZoom.hidden = true;
+  }
+}
+
+async function connectCameraStream(stream, requestedFacingMode) {
+  cameraStream = stream;
+  const facingMode = stream.getVideoTracks()[0]?.getSettings?.().facingMode;
+  cameraFacingMode = facingMode === "user" || facingMode === "environment"
+    ? facingMode
+    : requestedFacingMode;
+  configureCameraControls(stream);
+  video.srcObject = stream;
+  await video.play();
+  video.hidden = false;
+  closeCameraButton.hidden = false;
+  cameraControls.hidden = false;
+  openCameraButton.hidden = true;
+}
+
+async function hasMultipleCameras() {
+  if (!navigator.mediaDevices.enumerateDevices) return false;
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  return devices.filter((device) => device.kind === "videoinput").length > 1;
+}
+
+async function flipCamera() {
+  if (!cameraStream || cameraFlipButton.hidden || cameraSwitching) return;
+
+  const previousFacingMode = cameraFacingMode;
+  const targetFacingMode = previousFacingMode === "environment" ? "user" : "environment";
+  cameraSwitching = true;
+  cameraFlipButton.disabled = true;
+  cameraError.hidden = true;
+  for (const track of cameraStream.getTracks()) track.stop();
+  cameraStream = undefined;
+  video.srcObject = null;
+  video.hidden = true;
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { exact: targetFacingMode } },
+    });
+    await connectCameraStream(stream, targetFacingMode);
+  } catch (error) {
+    if (cameraStream) {
+      for (const track of cameraStream.getTracks()) track.stop();
+      cameraStream = undefined;
+    }
+
+    try {
+      const restoredStream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { exact: previousFacingMode } },
+      });
+      await connectCameraStream(restoredStream, previousFacingMode);
+    } catch (restoreError) {
+      closeCamera();
+      showCameraError(
+        `Could not switch cameras: ${error.message || "unknown error"}. ` +
+        `Could not restore the previous camera: ${restoreError.message || "unknown error"}.`,
+      );
+      return;
+    }
+
+    if (error.name === "NotFoundError" || error.name === "OverconstrainedError") {
+      cameraFlipButton.hidden = true;
+      showCameraError("No compatible alternate camera was found. The previous camera is still active.");
+    } else {
+      showCameraError(`Could not switch cameras: ${error.message || "unknown error"}. The previous camera is still active.`);
+    }
+  } finally {
+    cameraSwitching = false;
+    if (cameraStream) cameraFlipButton.disabled = false;
+  }
+}
+
 function showToast(message) {
   toast.textContent = message;
   toast.classList.add("visible");
@@ -1534,46 +1653,18 @@ async function startCamera() {
   renderLocations();
   cameraStage.hidden = false;
   try {
-    cameraStream = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: { facingMode: { ideal: "environment" } },
     });
     cameraStarting = false;
-    const videoTrack = cameraStream.getVideoTracks()[0];
-    const capabilities = videoTrack?.getCapabilities?.();
-    const zoom = capabilities?.zoom;
-    cameraFlashButton.hidden = !(
-      capabilities?.torch === true &&
-      typeof videoTrack.applyConstraints === "function"
-    );
-    if (
-      zoom &&
-      Number.isFinite(zoom.min) &&
-      Number.isFinite(zoom.max) &&
-      zoom.max > zoom.min &&
-      typeof videoTrack.applyConstraints === "function"
-    ) {
-      const settings = videoTrack.getSettings?.();
-      cameraZoomSlider.min = String(zoom.min);
-      cameraZoomSlider.max = String(zoom.max);
-      cameraZoomSlider.step = "any";
-      cameraZoomOneButton.disabled = 1 < zoom.min || 1 > zoom.max;
-      cameraZoomTwoButton.disabled = 2 < zoom.min || 2 > zoom.max;
-      cameraZoomSlider.value = String(
-        Number.isFinite(settings?.zoom)
-          ? Math.min(zoom.max, Math.max(zoom.min, settings.zoom))
-          : zoom.min,
-      );
-      updateCameraZoomValue();
-      cameraZoom.hidden = false;
-    } else {
-      cameraZoom.hidden = true;
+    await connectCameraStream(stream, "environment");
+    try {
+      cameraFlipButton.hidden = !(await hasMultipleCameras());
+    } catch (error) {
+      cameraFlipButton.hidden = true;
+      showCameraError(`Could not check for another camera: ${error.message || "unknown error"}`);
     }
-    video.srcObject = cameraStream;
-    await video.play();
-    video.hidden = false;
-    cameraControls.hidden = false;
-    openCameraButton.hidden = true;
     renderLocations();
   } catch (error) {
     closeCamera();
@@ -1876,8 +1967,9 @@ document.querySelector("#cancel-delete-button").addEventListener("click", () => 
 });
 confirmDeleteButton.addEventListener("click", confirmFolderDeletion);
 openCameraButton.addEventListener("click", startCamera);
-document.querySelector("#close-camera-button").addEventListener("click", closeCamera);
+closeCameraButton.addEventListener("click", closeCamera);
 cameraFlashButton.addEventListener("click", toggleCameraFlash);
+cameraFlipButton.addEventListener("click", flipCamera);
 cameraZoomSlider.addEventListener("input", scheduleCameraZoom);
 cameraZoomOneButton.addEventListener("click", () => setCameraZoomPreset(1));
 cameraZoomTwoButton.addEventListener("click", () => setCameraZoomPreset(2));

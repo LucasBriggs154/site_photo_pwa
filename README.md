@@ -17,11 +17,14 @@ current device.
 ### Capture photos
 
 - Opens the rear-facing camera where the browser and device support it.
+- Can switch between front- and rear-facing cameras when both are available.
 - Shows a flash toggle when the active camera supports torch control.
 - Shows a vertical zoom slider and 1×/2× presets when the active camera supports
   zoom control.
 - Requires a complete Site, Building, and Space selection before capture.
 - Keeps the camera open so multiple photos can be captured in one session.
+- Uses the on-screen shutter; browsers cannot reliably map phone volume buttons
+  to photo capture.
 - Saves photos as JPEG images in IndexedDB.
 - Names photos using the Building and Space, for example
   `Main Building-Room 101-0001`.
