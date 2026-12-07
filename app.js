@@ -906,6 +906,17 @@ async function savePhoto(blob, spaceId) {
 }
 
 async function movePhoto(photoId, targetSpaceId) {
+  const photoSnapshot = await transact([PHOTO_STORE], "readonly", (stores) =>
+    stores[PHOTO_STORE].get(photoId),
+  );
+  if (!photoSnapshot) throw new Error("This photo no longer exists.");
+  if (!(photoSnapshot.blob instanceof Blob)) {
+    throw new Error(`"${photoSnapshot.name || "This photo"}" does not contain valid image data.`);
+  }
+  const movedBlob = new Blob(
+    [await photoSnapshot.blob.arrayBuffer()],
+    { type: photoSnapshot.blob.type },
+  );
   const database = await openDatabase();
   return new Promise((resolve, reject) => {
     const transaction = database.transaction([FOLDER_STORE, PHOTO_STORE], "readwrite");
@@ -957,6 +968,7 @@ async function movePhoto(photoId, targetSpaceId) {
         }
         movedPhoto = {
           ...photo,
+          blob: movedBlob,
           spaceId: targetSpaceId,
           name: formatPhotoName(building.name, space.name, index),
         };
