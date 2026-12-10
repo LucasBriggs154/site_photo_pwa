@@ -1609,7 +1609,11 @@ async function flipCamera() {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { facingMode: { exact: targetFacingMode } },
+      video: {
+        facingMode: { exact: targetFacingMode },
+        width: { ideal: 1280 },
+        height: { ideal: 960 },
+      },
     });
     await connectCameraStream(stream, targetFacingMode);
   } catch (error) {
@@ -1621,7 +1625,11 @@ async function flipCamera() {
     try {
       const restoredStream = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: { exact: previousFacingMode } },
+        video: {
+          facingMode: { exact: previousFacingMode },
+          width: { ideal: 1280 },
+          height: { ideal: 960 },
+        },
       });
       await connectCameraStream(restoredStream, previousFacingMode);
     } catch (restoreError) {
@@ -1671,7 +1679,11 @@ async function startCamera() {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { facingMode: { ideal: "environment" } },
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1280 },
+        height: { ideal: 960 },
+      },
     });
     cameraStarting = false;
     await connectCameraStream(stream, "environment");
