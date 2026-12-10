@@ -77,6 +77,7 @@
           </button>
           <div class="camera-stage" id="camera-stage" hidden>
             <video id="camera-video" autoplay playsinline muted hidden></video>
+            <button class="camera-hi-res" id="camera-hi-res-button" type="button" aria-pressed="false" title="Use the camera's full resolution" hidden>Hi-Res</button>
             <button class="camera-flash" id="camera-flash-button" type="button" aria-label="Flash" aria-pressed="false" title="Flash off" hidden>
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path d="M12 1.5V5M12 19v3.5M1.5 12H5m14 0h3.5M4.58 4.58l2.47 2.47m9.9 9.9 2.47 2.47m0-14.84-2.47 2.47m-9.9 9.9-2.47 2.47" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
@@ -84,7 +85,6 @@
                 <circle cx="12" cy="12" r="1.1" fill="currentColor"/>
               </svg>
             </button>
-            <button class="camera-tap-anywhere" id="camera-tap-anywhere-button" type="button" aria-pressed="false" hidden>Tap Anywhere</button>
             <div class="camera-zoom" id="camera-zoom" hidden>
               <label class="visually-hidden" for="camera-zoom-slider">Camera zoom</label>
               <input id="camera-zoom-slider" type="range" min="1" max="1" step="0.1" value="1" aria-valuetext="1×">
@@ -100,6 +100,7 @@
               <button class="shutter" id="capture-button" type="button" aria-label="Take photo">
                 <span></span>
               </button>
+              <button class="camera-tap-anywhere" id="camera-tap-anywhere-button" type="button" aria-pressed="false" hidden>Screen Tap</button>
             </div>
           </div>
           <p class="camera-error" id="camera-error" role="alert" hidden></p>

@@ -4,10 +4,12 @@ const DATABASE_NAME = "field-frame";
 const DATABASE_VERSION = 3;
 const PHOTO_STORE = "photos";
 const FOLDER_STORE = "folders";
+const DEFAULT_CAMERA_RESOLUTION = { width: 1280, height: 960 };
 
 const video = document.querySelector("#camera-video");
 const cameraStage = document.querySelector("#camera-stage");
 const cameraControls = document.querySelector("#camera-controls");
+const cameraHiResButton = document.querySelector("#camera-hi-res-button");
 const cameraFlashButton = document.querySelector("#camera-flash-button");
 const cameraTapAnywhereButton = document.querySelector("#camera-tap-anywhere-button");
 const cameraZoom = document.querySelector("#camera-zoom");
@@ -71,6 +73,7 @@ let cameraStream;
 let cameraStarting = false;
 let cameraFacingMode = "environment";
 let cameraSwitching = false;
+let highResolutionEnabled = false;
 let cameraZoomTimeout;
 let activePhotoId;
 let activePhotoSpaceId;
@@ -1448,6 +1451,11 @@ function closeCamera() {
   cameraFlashButton.disabled = false;
   cameraFlashButton.setAttribute("aria-pressed", "false");
   cameraFlashButton.title = "Flash off";
+  cameraHiResButton.hidden = true;
+  cameraHiResButton.disabled = false;
+  cameraHiResButton.setAttribute("aria-pressed", "false");
+  cameraHiResButton.title = "Use the camera's full resolution";
+  highResolutionEnabled = false;
   cameraTapAnywhereButton.hidden = true;
   cameraTapAnywhereButton.setAttribute("aria-pressed", "false");
   cameraZoom.hidden = true;
@@ -1486,6 +1494,42 @@ async function toggleCameraFlash() {
   } finally {
     if (cameraStream?.getVideoTracks().includes(track)) {
       cameraFlashButton.disabled = false;
+    }
+  }
+}
+
+async function toggleCameraHiRes() {
+  const track = cameraStream?.getVideoTracks()[0];
+  if (
+    !track ||
+    cameraHiResButton.hidden ||
+    cameraHiResButton.disabled ||
+    cameraSwitching ||
+    captureButton.disabled
+  ) return;
+
+  const enabled = !highResolutionEnabled;
+  cameraHiResButton.disabled = true;
+  cameraFlipButton.disabled = true;
+  captureButton.disabled = true;
+  cameraError.hidden = true;
+  try {
+    await applyCameraResolution(track, enabled);
+    if (!cameraStream?.getVideoTracks().includes(track)) return;
+    highResolutionEnabled = enabled;
+    cameraHiResButton.setAttribute("aria-pressed", String(enabled));
+  } catch (error) {
+    if (cameraStream?.getVideoTracks().includes(track)) {
+      showCameraError(
+        `Could not ${enabled ? "enable" : "disable"} Hi-Res mode: ` +
+        `${error.message || "the camera could not apply this setting."}`,
+      );
+    }
+  } finally {
+    captureButton.disabled = false;
+    if (cameraStream?.getVideoTracks().includes(track)) {
+      cameraHiResButton.disabled = !supportsHighResolution(track);
+      cameraFlipButton.disabled = cameraFlipButton.hidden;
     }
   }
 }
@@ -1535,10 +1579,57 @@ function setCameraZoomPreset(zoom) {
   scheduleCameraZoom();
 }
 
+function getMaximumCameraResolution(track) {
+  if (!track) return undefined;
+  const capabilities = track.getCapabilities?.();
+  const width = capabilities?.width?.max;
+  const height = capabilities?.height?.max;
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return undefined;
+  return { width, height };
+}
+
+function supportsHighResolution(track) {
+  if (!track || typeof track.applyConstraints !== "function") return false;
+  const maximum = getMaximumCameraResolution(track);
+  return maximum !== undefined &&
+    (maximum.width > DEFAULT_CAMERA_RESOLUTION.width ||
+      maximum.height > DEFAULT_CAMERA_RESOLUTION.height);
+}
+
+async function applyCameraResolution(track, highResolution) {
+  if (typeof track.applyConstraints !== "function") {
+    throw new Error("this camera cannot change resolution while active.");
+  }
+  const resolution = highResolution
+    ? getMaximumCameraResolution(track)
+    : DEFAULT_CAMERA_RESOLUTION;
+  if (!resolution) {
+    throw new Error("the camera did not report its maximum resolution.");
+  }
+  if (
+    highResolution &&
+    resolution.width <= DEFAULT_CAMERA_RESOLUTION.width &&
+    resolution.height <= DEFAULT_CAMERA_RESOLUTION.height
+  ) {
+    throw new Error("this camera does not support a higher resolution.");
+  }
+  await track.applyConstraints({
+    width: { ideal: resolution.width },
+    height: { ideal: resolution.height },
+  });
+}
+
 function configureCameraControls(stream) {
   const videoTrack = stream.getVideoTracks()[0];
   const capabilities = videoTrack?.getCapabilities?.();
   const zoom = capabilities?.zoom;
+  const canUseHighResolution = videoTrack && supportsHighResolution(videoTrack);
+  cameraHiResButton.disabled = cameraSwitching || !canUseHighResolution;
+  cameraHiResButton.title = canUseHighResolution
+    ? "Toggle the camera's full resolution"
+    : "This camera does not support a higher resolution";
+  if (!canUseHighResolution) highResolutionEnabled = false;
+  cameraHiResButton.setAttribute("aria-pressed", String(highResolutionEnabled));
   cameraFlashButton.hidden = !(
     capabilities?.torch === true &&
     typeof videoTrack.applyConstraints === "function"
@@ -1580,9 +1671,19 @@ async function connectCameraStream(stream, requestedFacingMode) {
   configureCameraControls(stream);
   video.srcObject = stream;
   await video.play();
+  if (highResolutionEnabled) {
+    try {
+      await applyCameraResolution(stream.getVideoTracks()[0], true);
+    } catch (error) {
+      highResolutionEnabled = false;
+      cameraHiResButton.setAttribute("aria-pressed", "false");
+      showCameraError(`Could not enable Hi-Res mode: ${error.message || "the camera could not apply this setting."}`);
+    }
+  }
   video.hidden = false;
   closeCameraButton.hidden = false;
   cameraControls.hidden = false;
+  cameraHiResButton.hidden = false;
   cameraTapAnywhereButton.hidden = false;
   openCameraButton.hidden = true;
 }
@@ -1611,8 +1712,8 @@ async function flipCamera() {
       audio: false,
       video: {
         facingMode: { exact: targetFacingMode },
-        width: { ideal: 1280 },
-        height: { ideal: 960 },
+        width: { ideal: DEFAULT_CAMERA_RESOLUTION.width },
+        height: { ideal: DEFAULT_CAMERA_RESOLUTION.height },
       },
     });
     await connectCameraStream(stream, targetFacingMode);
@@ -1627,8 +1728,8 @@ async function flipCamera() {
         audio: false,
         video: {
           facingMode: { exact: previousFacingMode },
-          width: { ideal: 1280 },
-          height: { ideal: 960 },
+          width: { ideal: DEFAULT_CAMERA_RESOLUTION.width },
+          height: { ideal: DEFAULT_CAMERA_RESOLUTION.height },
         },
       });
       await connectCameraStream(restoredStream, previousFacingMode);
@@ -1649,7 +1750,10 @@ async function flipCamera() {
     }
   } finally {
     cameraSwitching = false;
-    if (cameraStream) cameraFlipButton.disabled = false;
+    if (cameraStream) {
+      cameraFlipButton.disabled = false;
+      cameraHiResButton.disabled = !supportsHighResolution(cameraStream.getVideoTracks()[0]);
+    }
   }
 }
 
@@ -1681,8 +1785,8 @@ async function startCamera() {
       audio: false,
       video: {
         facingMode: { ideal: "environment" },
-        width: { ideal: 1280 },
-        height: { ideal: 960 },
+        width: { ideal: DEFAULT_CAMERA_RESOLUTION.width },
+        height: { ideal: DEFAULT_CAMERA_RESOLUTION.height },
       },
     });
     cameraStarting = false;
@@ -2014,6 +2118,7 @@ confirmDeleteButton.addEventListener("click", confirmFolderDeletion);
 openCameraButton.addEventListener("click", startCamera);
 closeCameraButton.addEventListener("click", closeCamera);
 cameraFlashButton.addEventListener("click", toggleCameraFlash);
+cameraHiResButton.addEventListener("click", toggleCameraHiRes);
 cameraFlipButton.addEventListener("click", flipCamera);
 cameraTapAnywhereButton.addEventListener("click", toggleTapAnywhere);
 cameraStage.addEventListener("click", handleCameraStageClick);
