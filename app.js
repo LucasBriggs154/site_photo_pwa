@@ -21,6 +21,10 @@ const cameraFlipButton = document.querySelector("#camera-flip-button");
 const openCameraButton = document.querySelector("#open-camera-button");
 const addPhotosButton = document.querySelector("#add-photos-button");
 const addPhotosFile = document.querySelector("#add-photos-file");
+const storageUsage = document.querySelector("#storage-usage");
+const storageUsageMeter = document.querySelector("#storage-usage-meter");
+const storageUsageFill = document.querySelector("#storage-usage-fill");
+const storageUsageValues = document.querySelector("#storage-usage-values");
 const closeCameraButton = document.querySelector("#close-camera-button");
 const captureButton = document.querySelector("#capture-button");
 const cameraError = document.querySelector("#camera-error");
@@ -95,6 +99,7 @@ let didMigrateLegacyPhotos = false;
 let siteImportInProgress = false;
 let siteExportInProgress = false;
 let photoImportInProgress = false;
+let storageEstimateRequest = 0;
 const objectUrls = new Set();
 const crc32Table = (() => {
   const table = new Uint32Array(256);
@@ -277,6 +282,60 @@ function listPhotosInSpace(spaceId) {
   return transact([PHOTO_STORE], "readonly", (stores) =>
     stores[PHOTO_STORE].index("bySpace").getAll(IDBKeyRange.only(spaceId)),
   );
+}
+
+function formatStorageBytes(bytes) {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unitIndex = 0;
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex += 1;
+  }
+  const formattedValue = new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: unitIndex === 0 ? 0 : 1,
+  }).format(value);
+  return `${formattedValue} ${units[unitIndex]}`;
+}
+
+function showStorageUsageUnavailable() {
+  storageUsageFill.style.width = "0%";
+  storageUsageMeter.setAttribute("aria-valuenow", "0");
+  storageUsageMeter.setAttribute("aria-valuetext", "Storage usage unavailable");
+  storageUsageValues.textContent = "Unavailable";
+}
+
+async function updateStorageUsage() {
+  const requestId = ++storageEstimateRequest;
+  if (!navigator.storage?.estimate) {
+    showStorageUsageUnavailable();
+    return;
+  }
+
+  try {
+    const estimate = await navigator.storage.estimate();
+    if (requestId !== storageEstimateRequest) return;
+    const { usage, quota } = estimate;
+    if (
+      !Number.isFinite(usage) ||
+      usage < 0 ||
+      !Number.isFinite(quota) ||
+      quota < 0
+    ) {
+      showStorageUsageUnavailable();
+      return;
+    }
+
+    const usageLabel = formatStorageBytes(usage);
+    const quotaLabel = formatStorageBytes(quota);
+    const percentUsed = quota === 0 ? 0 : Math.min(100, (usage / quota) * 100);
+    storageUsageFill.style.width = `${percentUsed}%`;
+    storageUsageMeter.setAttribute("aria-valuenow", String(percentUsed));
+    storageUsageMeter.setAttribute("aria-valuetext", `${usageLabel} of ${quotaLabel} used`);
+    storageUsageValues.textContent = `${usageLabel} / ${quotaLabel}`;
+  } catch {
+    if (requestId === storageEstimateRequest) showStorageUsageUnavailable();
+  }
 }
 
 function safeExportBaseName(value) {
@@ -1400,6 +1459,7 @@ function makePhotoCard(photo) {
 }
 
 async function refreshGallery() {
+  updateStorageUsage();
   try {
     const photos = (await listPhotosInSpace(selectedSpaceId))
       .sort((first, second) => second.createdAt.localeCompare(first.createdAt));
@@ -1517,6 +1577,7 @@ function closeCamera() {
   cameraControls.hidden = true;
   openCameraButton.hidden = false;
   addPhotosButton.hidden = false;
+  storageUsage.hidden = false;
   renderLocations();
 }
 
@@ -1734,6 +1795,7 @@ async function connectCameraStream(stream, requestedFacingMode) {
   cameraTapAnywhereButton.hidden = false;
   openCameraButton.hidden = true;
   addPhotosButton.hidden = true;
+  storageUsage.hidden = true;
 }
 
 async function hasMultipleCameras() {
