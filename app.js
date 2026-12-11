@@ -1170,9 +1170,96 @@ async function cleanupEmptyLegacySpace(spaceId) {
 }
 
 async function deletePhoto(id, spaceId) {
-  await transact([PHOTO_STORE], "readwrite", (stores) =>
-    stores[PHOTO_STORE].delete(id),
-  );
+  const database = await openDatabase();
+  await new Promise((resolve, reject) => {
+    const transaction = database.transaction([FOLDER_STORE, PHOTO_STORE], "readwrite");
+    const folderStore = transaction.objectStore(FOLDER_STORE);
+    const photoStore = transaction.objectStore(PHOTO_STORE);
+    const photoRequest = photoStore.get(id);
+    let operationError;
+
+    const abortWith = (message) => {
+      operationError = new Error(message);
+      transaction.abort();
+    };
+
+    photoRequest.onsuccess = () => {
+      const deletedPhoto = photoRequest.result;
+      if (!deletedPhoto || deletedPhoto.spaceId !== spaceId) {
+        abortWith("This photo no longer exists in this Space.");
+        return;
+      }
+
+      const deletedIndex = photoIndex(deletedPhoto.name);
+      if (deletedIndex === undefined) {
+        abortWith(`Could not determine the photo number for "${deletedPhoto.name}".`);
+        return;
+      }
+
+      const spaceRequest = folderStore.get(spaceId);
+      spaceRequest.onsuccess = () => {
+        const space = spaceRequest.result;
+        if (!space || space.type !== "space") {
+          abortWith("This Space no longer exists.");
+          return;
+        }
+
+        const buildingRequest = folderStore.get(space.parentId);
+        buildingRequest.onsuccess = () => {
+          const building = buildingRequest.result;
+          if (!building || building.type !== "building") {
+            abortWith("This Space no longer has a Building.");
+            return;
+          }
+
+          let highestRemainingIndex = 0;
+          const cursorRequest = photoStore.index("bySpace")
+            .openCursor(IDBKeyRange.only(spaceId));
+          cursorRequest.onsuccess = () => {
+            const cursor = cursorRequest.result;
+            if (!cursor) {
+              folderStore.put({
+                ...space,
+                nextPhotoIndex: Math.min(
+                  highestRemainingIndex + 1,
+                  Number.MAX_SAFE_INTEGER,
+                ),
+              });
+              return;
+            }
+
+            const photo = cursor.value;
+            if (photo.id === id) {
+              cursor.delete();
+            } else {
+              const index = photoIndex(photo.name);
+              if (index === undefined) {
+                abortWith(`Could not determine the photo number for "${photo.name}".`);
+                return;
+              }
+              const updatedIndex = index > deletedIndex ? index - 1 : index;
+              highestRemainingIndex = Math.max(highestRemainingIndex, updatedIndex);
+              if (updatedIndex !== index) {
+                cursor.update({
+                  ...photo,
+                  name: formatPhotoName(building.name, space.name, updatedIndex),
+                });
+              }
+            }
+            cursor.continue();
+          };
+        };
+      };
+    };
+
+    transaction.oncomplete = resolve;
+    transaction.onabort = () => reject(
+      operationError ?? transaction.error ?? new Error("Deleting this photo was aborted."),
+    );
+    transaction.onerror = () => reject(
+      operationError ?? transaction.error ?? new Error("Could not delete this photo."),
+    );
+  });
   await cleanupEmptyLegacySpace(spaceId);
 }
 

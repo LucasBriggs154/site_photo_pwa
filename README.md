@@ -41,6 +41,8 @@ current device.
 - Move photos to another Site, Building, and Space.
 - A moved photo receives the next available sequence number in its destination
   Space.
+- Deleting a photo renumbers later photos in that Space to keep the sequence
+  continuous.
 - Delete individual photos or confirm deletion of an entire location tree.
 
 ### Export a Site
