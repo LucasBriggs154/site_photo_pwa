@@ -283,6 +283,32 @@ function listPhotosInSpace(spaceId) {
   );
 }
 
+async function getStoredPhotoBytes() {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction([PHOTO_STORE], "readonly");
+    const request = transaction.objectStore(PHOTO_STORE).openCursor();
+    let totalBytes = 0;
+
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      if (cursor.value.blob instanceof Blob) totalBytes += cursor.value.blob.size;
+      cursor.continue();
+    };
+    request.onerror = () => reject(
+      request.error ?? new Error("Could not read the saved photo sizes."),
+    );
+    transaction.oncomplete = () => resolve(totalBytes);
+    transaction.onabort = () => reject(
+      transaction.error ?? new Error("Reading saved photo sizes was aborted."),
+    );
+    transaction.onerror = () => reject(
+      transaction.error ?? new Error("Could not read the saved photo sizes."),
+    );
+  });
+}
+
 function formatStorageBytes(bytes) {
   const units = ["B", "KB", "MB", "GB", "TB"];
   let value = bytes;
@@ -312,12 +338,15 @@ async function updateStorageUsage() {
   }
 
   try {
-    const estimate = await navigator.storage.estimate();
+    const [photoBytes, estimate] = await Promise.all([
+      getStoredPhotoBytes(),
+      navigator.storage.estimate(),
+    ]);
     if (requestId !== storageEstimateRequest) return;
-    const { usage, quota } = estimate;
+    const { quota } = estimate;
     if (
-      !Number.isFinite(usage) ||
-      usage < 0 ||
+      !Number.isFinite(photoBytes) ||
+      photoBytes < 0 ||
       !Number.isFinite(quota) ||
       quota < 0
     ) {
@@ -325,12 +354,12 @@ async function updateStorageUsage() {
       return;
     }
 
-    const usageLabel = formatStorageBytes(usage);
+    const usageLabel = formatStorageBytes(photoBytes);
     const quotaLabel = formatStorageBytes(quota);
-    const percentUsed = quota === 0 ? 0 : Math.min(100, (usage / quota) * 100);
+    const percentUsed = quota === 0 ? 0 : Math.min(100, (photoBytes / quota) * 100);
     storageUsageFill.style.width = `${percentUsed}%`;
     storageUsageMeter.setAttribute("aria-valuenow", String(percentUsed));
-    storageUsageMeter.setAttribute("aria-valuetext", `${usageLabel} of ${quotaLabel} used`);
+    storageUsageMeter.setAttribute("aria-valuetext", `${usageLabel} of photos compared with ${quotaLabel} quota`);
     storageUsageValues.textContent = `${usageLabel} / ${quotaLabel}`;
   } catch {
     if (requestId === storageEstimateRequest) showStorageUsageUnavailable();

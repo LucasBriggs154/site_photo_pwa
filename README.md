@@ -36,7 +36,7 @@ current device.
 ### Manage the photo log
 
 - Browse photos for the selected Space.
-- View the browser-reported storage usage and quota.
+- View the total size of saved photos relative to the browser storage quota.
 - Open photos in a full-screen viewer.
 - Move photos to another Site, Building, and Space.
 - A moved photo receives the next available sequence number in its destination
