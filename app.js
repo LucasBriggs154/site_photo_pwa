@@ -516,14 +516,11 @@ function downloadExport(file) {
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-async function shareOrDownloadExport(file, siteName) {
+async function shareOrDownloadExport(file) {
   if (typeof navigator.share === "function" &&
       (!navigator.canShare || navigator.canShare({ files: [file] }))) {
     try {
-      await navigator.share({
-        files: [file],
-        title: `${siteName} photo export`,
-      });
+      await navigator.share({ files: [file] });
       showToast(`Shared ${file.name}.`);
       return;
     } catch (error) {
@@ -566,7 +563,7 @@ async function exportSelectedSite() {
       lastModified: Date.now(),
       type: "application/zip",
     });
-    await shareOrDownloadExport(file, site.name);
+    await shareOrDownloadExport(file);
   } catch (error) {
     showToast(`Could not export Site photos: ${error.message || "photo storage is unavailable."}`);
   } finally {
