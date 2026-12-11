@@ -1516,6 +1516,7 @@ function closeCamera() {
   cameraStage.hidden = true;
   cameraControls.hidden = true;
   openCameraButton.hidden = false;
+  addPhotosButton.hidden = false;
   renderLocations();
 }
 
@@ -1732,6 +1733,7 @@ async function connectCameraStream(stream, requestedFacingMode) {
   cameraHiResButton.hidden = false;
   cameraTapAnywhereButton.hidden = false;
   openCameraButton.hidden = true;
+  addPhotosButton.hidden = true;
 }
 
 async function hasMultipleCameras() {
