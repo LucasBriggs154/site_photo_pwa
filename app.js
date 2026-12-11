@@ -19,6 +19,8 @@ const cameraZoomOneButton = document.querySelector("#camera-zoom-1x");
 const cameraZoomTwoButton = document.querySelector("#camera-zoom-2x");
 const cameraFlipButton = document.querySelector("#camera-flip-button");
 const openCameraButton = document.querySelector("#open-camera-button");
+const addPhotosButton = document.querySelector("#add-photos-button");
+const addPhotosFile = document.querySelector("#add-photos-file");
 const closeCameraButton = document.querySelector("#close-camera-button");
 const captureButton = document.querySelector("#capture-button");
 const cameraError = document.querySelector("#camera-error");
@@ -92,6 +94,7 @@ let toastTimeout;
 let didMigrateLegacyPhotos = false;
 let siteImportInProgress = false;
 let siteExportInProgress = false;
+let photoImportInProgress = false;
 const objectUrls = new Set();
 const crc32Table = (() => {
   const table = new Uint32Array(256);
@@ -908,6 +911,47 @@ async function savePhoto(blob, spaceId) {
   });
 }
 
+async function addPhotosToSelectedSpace(files) {
+  if (photoImportInProgress || !selectedSpaceId || files.length === 0) return;
+  const destinationSpaceId = selectedSpaceId;
+  let savedCount = 0;
+  photoImportInProgress = true;
+  renderLocations();
+  try {
+    const photos = files.map((file) => {
+      const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+      const mimeType = PHOTO_EXTENSIONS[file.type.toLowerCase()]
+        ? file.type.toLowerCase()
+        : PHOTO_MIME_TYPES[extension];
+      if (!mimeType) {
+        throw new Error(`"${file.name}" is not a supported photo format.`);
+      }
+      const blob = file.type.toLowerCase() === mimeType
+        ? file
+        : new Blob([file], { type: mimeType });
+      return blob;
+    });
+
+    for (const photo of photos) {
+      await savePhoto(photo, destinationSpaceId);
+      savedCount += 1;
+    }
+
+    const refreshed = await refreshGallery();
+    const photoLabel = savedCount === 1 ? "photo" : "photos";
+    showToast(refreshed
+      ? `${savedCount} ${photoLabel} added to this Space.`
+      : `${savedCount} ${photoLabel} added, but the gallery could not refresh.`);
+  } catch (error) {
+    showToast(savedCount
+      ? `${savedCount} ${savedCount === 1 ? "photo" : "photos"} added, but could not add the rest: ${error.message || "photo storage is unavailable."}`
+      : `Could not add photos: ${error.message || "photo storage is unavailable."}`);
+  } finally {
+    photoImportInProgress = false;
+    renderLocations();
+  }
+}
+
 async function movePhoto(photoId, targetSpaceId) {
   const photoSnapshot = await transact([PHOTO_STORE], "readonly", (stores) =>
     stores[PHOTO_STORE].get(photoId),
@@ -1264,25 +1308,27 @@ function renderLocations() {
   selectedSpaceId = spaceSelect.value;
 
   const cameraOpen = Boolean(cameraStream) || cameraStarting;
+  const locationLocked = cameraOpen || photoImportInProgress;
   const selectedSite = folderById(selectedSiteId);
   const selectedBuilding = folderById(selectedBuildingId);
-  siteSelect.disabled = cameraOpen;
-  buildingSelect.disabled = cameraOpen || !selectedSiteId;
-  spaceSelect.disabled = cameraOpen || !selectedBuildingId;
-  document.querySelector("#add-site-button").disabled = cameraOpen;
+  siteSelect.disabled = locationLocked;
+  buildingSelect.disabled = locationLocked || !selectedSiteId;
+  spaceSelect.disabled = locationLocked || !selectedBuildingId;
+  document.querySelector("#add-site-button").disabled = locationLocked;
   document.querySelector("#add-building-button").disabled =
-    cameraOpen || !selectedSiteId || selectedSite?.legacy === true;
+    locationLocked || !selectedSiteId || selectedSite?.legacy === true;
   document.querySelector("#add-space-button").disabled =
-    cameraOpen || !selectedBuildingId || selectedBuilding?.legacy === true;
-  document.querySelector("#manage-site-button").disabled = cameraOpen || !selectedSiteId;
-  document.querySelector("#manage-building-button").disabled = cameraOpen || !selectedBuildingId;
-  document.querySelector("#manage-space-button").disabled = cameraOpen || !selectedSpaceId;
-  openCameraButton.disabled = cameraOpen || !selectedSpaceId;
-  importSiteButton.disabled = cameraOpen || siteImportInProgress || siteExportInProgress;
+    locationLocked || !selectedBuildingId || selectedBuilding?.legacy === true;
+  document.querySelector("#manage-site-button").disabled = locationLocked || !selectedSiteId;
+  document.querySelector("#manage-building-button").disabled = locationLocked || !selectedBuildingId;
+  document.querySelector("#manage-space-button").disabled = locationLocked || !selectedSpaceId;
+  openCameraButton.disabled = locationLocked || !selectedSpaceId;
+  addPhotosButton.disabled = locationLocked || !selectedSpaceId;
+  importSiteButton.disabled = locationLocked || siteImportInProgress || siteExportInProgress;
   importSiteButton.textContent = siteImportInProgress
     ? "Importing ZIP..."
     : "Import Site Photos";
-  exportSiteButton.disabled = cameraOpen || !selectedSiteId ||
+  exportSiteButton.disabled = locationLocked || !selectedSiteId ||
     siteExportInProgress || siteImportInProgress;
   exportSiteButton.textContent = siteExportInProgress
     ? "Preparing ZIP..."
@@ -2116,6 +2162,12 @@ document.querySelector("#cancel-delete-button").addEventListener("click", () => 
 });
 confirmDeleteButton.addEventListener("click", confirmFolderDeletion);
 openCameraButton.addEventListener("click", startCamera);
+addPhotosButton.addEventListener("click", () => addPhotosFile.click());
+addPhotosFile.addEventListener("change", () => {
+  const files = Array.from(addPhotosFile.files || []);
+  addPhotosFile.value = "";
+  addPhotosToSelectedSpace(files);
+});
 closeCameraButton.addEventListener("click", closeCamera);
 cameraFlashButton.addEventListener("click", toggleCameraFlash);
 cameraHiResButton.addEventListener("click", toggleCameraHiRes);

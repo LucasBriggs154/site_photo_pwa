@@ -71,10 +71,17 @@
         </section>
 
         <section class="camera-section" aria-label="Camera">
-          <button class="button button-primary" id="open-camera-button" type="button" disabled>
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 8.5h4l1.5-2h5l1.5 2h4v10H4v-10Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3" stroke="currentColor" stroke-width="1.7"/></svg>
-            Open Camera
-          </button>
+          <div class="camera-actions">
+            <button class="button button-primary" id="open-camera-button" type="button" disabled>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 8.5h4l1.5-2h5l1.5 2h4v10H4v-10Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3" stroke="currentColor" stroke-width="1.7"/></svg>
+              Open Camera
+            </button>
+            <button class="button button-add-photos" id="add-photos-button" type="button" aria-label="Add photos to selected Space" disabled>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5M5 14v5h14v-5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Add
+            </button>
+            <input id="add-photos-file" type="file" accept="image/*" multiple hidden>
+          </div>
           <div class="camera-stage" id="camera-stage" hidden>
             <video id="camera-video" autoplay playsinline muted hidden></video>
             <button class="camera-hi-res" id="camera-hi-res-button" type="button" aria-pressed="false" title="Use the camera's full resolution" hidden>Hi-Res</button>

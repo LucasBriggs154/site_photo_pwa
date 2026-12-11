@@ -23,10 +23,12 @@ current device.
   zoom control.
 - Offers a **Tap Anywhere** toggle to capture by tapping the camera preview.
 - Requires a complete Site, Building, and Space selection before capture.
+- Add one or more photos from the device to the selected Space.
 - Keeps the camera open so multiple photos can be captured in one session.
 - Uses the on-screen shutter; browsers cannot reliably map phone volume buttons
   to photo capture.
-- Saves photos as JPEG images in IndexedDB.
+- Saves camera captures as JPEG images and keeps the original format of photos
+  added from the device in IndexedDB.
 - Names photos using the Building and Space, for example
   `Main Building-Room 101-0001`.
 - Assigns a new sequential number within each Space.
