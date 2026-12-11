@@ -21,7 +21,6 @@ const cameraFlipButton = document.querySelector("#camera-flip-button");
 const openCameraButton = document.querySelector("#open-camera-button");
 const addPhotosButton = document.querySelector("#add-photos-button");
 const addPhotosFile = document.querySelector("#add-photos-file");
-const storageUsage = document.querySelector("#storage-usage");
 const storageUsageMeter = document.querySelector("#storage-usage-meter");
 const storageUsageFill = document.querySelector("#storage-usage-fill");
 const storageUsageValues = document.querySelector("#storage-usage-values");
@@ -1577,7 +1576,6 @@ function closeCamera() {
   cameraControls.hidden = true;
   openCameraButton.hidden = false;
   addPhotosButton.hidden = false;
-  storageUsage.hidden = false;
   renderLocations();
 }
 
@@ -1795,7 +1793,6 @@ async function connectCameraStream(stream, requestedFacingMode) {
   cameraTapAnywhereButton.hidden = false;
   openCameraButton.hidden = true;
   addPhotosButton.hidden = true;
-  storageUsage.hidden = true;
 }
 
 async function hasMultipleCameras() {
