@@ -1650,7 +1650,7 @@ async function refreshGallery() {
   updateStorageUsage();
   try {
     const photos = (await listPhotosInSpace(selectedSpaceId))
-      .sort((first, second) => second.createdAt.localeCompare(first.createdAt));
+      .sort((first, second) => photoIndex(second.name) - photoIndex(first.name));
     for (const url of objectUrls) URL.revokeObjectURL(url);
     objectUrls.clear();
     gallery.replaceChildren(...photos.map(makePhotoCard));
