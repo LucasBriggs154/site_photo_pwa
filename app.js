@@ -1055,6 +1055,7 @@ async function movePhoto(photoId, targetSpaceId) {
     const photoStore = transaction.objectStore(PHOTO_STORE);
     const photoRequest = photoStore.get(photoId);
     const spaceRequest = folderStore.get(targetSpaceId);
+
     let movedPhoto;
     let movedSpace;
     let operationError;
@@ -1070,42 +1071,117 @@ async function movePhoto(photoId, targetSpaceId) {
       if (!hasPhoto || !hasSpace || moveStarted) return;
       moveStarted = true;
       const photo = photoRequest.result;
-      const space = spaceRequest.result;
+      const targetSpace = spaceRequest.result;
+      
       if (!photo) {
         abortWith("This photo no longer exists.");
         return;
       }
-      if (!space || space.type !== "space") {
+      if (!targetSpace || targetSpace.type !== "space") {
         abortWith("Choose a valid destination Space.");
         return;
       }
       if (photo.spaceId === targetSpaceId) {
         movedPhoto = photo;
-        movedSpace = space;
+        movedSpace = targetSpace;
+        return;
+      }
+      
+      const movedIndex = photoIndex(photo.name);
+      if (movedIndex === undefined) {
+        abortWith(`Could not determine the photo number for "${photo.name}".`);
         return;
       }
 
-      const buildingRequest = folderStore.get(space.parentId);
-      buildingRequest.onsuccess = () => {
-        const building = buildingRequest.result;
-        if (!building || building.type !== "building") {
+      let hasCurrentSpace = false;
+      let hasTargetBuilding = false;
+      let moveReallyStarted = false;
+
+      const currentSpaceRequest = folderStore.get(photo.spaceId);
+      const targetBuildingRequest = folderStore.get(targetSpace.parentId);
+
+      const moveWhenReallyReady = () => {
+        if (!hasCurrentSpace || !hasTargetBuilding || moveReallyStarted) return;
+        moveReallyStarted = true;
+        const currentSpace = currentSpaceRequest.result;
+        const targetBuilding = targetBuildingRequest.result;
+        
+        if (!currentSpace || currentSpace.type !== "space") {
+          abortWith("This photo's Space no longer exists.");
+          return;
+        }
+        if (!targetBuilding || targetBuilding.type !== "building") {
           abortWith("The destination Space no longer has a Building.");
           return;
         }
-        const index = space.nextPhotoIndex;
-        if (!Number.isSafeInteger(index) || index < 1 || index === Number.MAX_SAFE_INTEGER) {
-          abortWith("Photo numbering is unavailable for the destination Space. Reload the app and try again.");
-          return;
-        }
-        movedPhoto = {
-          ...photo,
-          blob: movedBlob,
-          spaceId: targetSpaceId,
-          name: formatPhotoName(building.name, space.name, index),
-        };
-        movedSpace = { ...space, nextPhotoIndex: index + 1 };
-        folderStore.put(movedSpace);
-        photoStore.put(movedPhoto);
+
+        const currentBuildingRequest = folderStore.get(currentSpace.parentId);
+        currentBuildingRequest.onsuccess = () => {
+          const currentBuilding = currentBuildingRequest.result;
+          if (!currentBuilding || currentBuilding.type !== "building") {
+            abortWith("The current Space no longer has a Building.");
+            return;
+          }
+          const targetIndex = targetSpace.nextPhotoIndex;
+          if (!Number.isSafeInteger(targetIndex) || targetIndex < 1 || targetIndex === Number.MAX_SAFE_INTEGER) {
+            abortWith("Photo numbering is unavailable for the destination Space. Reload the app and try again.");
+            return;
+          }
+
+          let highestRemainingIndex = 0;
+          const cursorRequest = photoStore.index("bySpace")
+            .openCursor(IDBKeyRange.only(photo.spaceId));
+          cursorRequest.onsuccess = () => {
+            const cursor = cursorRequest.result;
+            if (!cursor) {
+              folderStore.put({
+                ...currentSpace,
+                nextPhotoIndex: Math.min(
+                  highestRemainingIndex + 1,
+                  Number.MAX_SAFE_INTEGER,
+                ),
+              });
+              return;
+            }
+
+            const photo = cursor.value;
+            if (photo.id === photoId) {
+              movedPhoto = {
+                ...photo,
+                blob: movedBlob,
+                spaceId: targetSpaceId,
+                name: formatPhotoName(targetBuilding.name, targetSpace.name, targetIndex),
+              };
+              movedSpace = { ...targetSpace, nextPhotoIndex: targetIndex + 1 };
+              folderStore.put(movedSpace);
+              photoStore.put(movedPhoto);
+
+            } else {
+              const index = photoIndex(photo.name);
+              if (index === undefined) {
+                abortWith(`Could not determine the photo number for "${photo.name}".`);
+                return;
+              }
+              const updatedIndex = index > movedIndex ? index - 1 : index;
+              highestRemainingIndex = Math.max(highestRemainingIndex, updatedIndex);
+              if (updatedIndex !== index) {
+                cursor.update({
+                  ...photo,
+                  name: formatPhotoName(targetBuilding.name, targetSpace.name, updatedIndex),
+                });
+              }
+            }
+            cursor.continue();
+          };
+        };        
+      }
+      currentSpaceRequest.onsuccess = () => {
+        hasCurrentSpace = true;
+        moveWhenReallyReady();
+      };
+      targetBuildingRequest.onsuccess = () => {
+        hasTargetBuilding = true;
+        moveWhenReallyReady();
       };
     };
 
